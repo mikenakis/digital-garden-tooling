@@ -4,5 +4,4 @@
   </Folder>
   <Project Path="Common/Common.csproj" />
   <Project Path="Scripting/Scripting.csproj" />
-  <Project Path="Cato/Cato.csproj" />
 </Solution>
