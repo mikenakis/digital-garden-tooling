@@ -43,12 +43,12 @@ static class Helpers
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
 		exec( digitalGardenDirectoryPath, "hugo", "server --buildDrafts --gc --buildFuture --navigateToChanged --disableFastRender --cleanDestinationDir"
 			// " --panicOnWarning" + hugo does not offer the ability to print messages, so we have to print warnings instead, so we cannot panic on them.
-			+ $@" --themesDir C:\Users\MBV\Personal\Documents\digital-garden\hugo-themes"
-			+ $@" --source C:\Users\MBV\Personal\Documents\digital-garden\obsidian\blog.michael.gr\hugo-files"
+			+ $" --themesDir \"{digitalGardenDirectoryPath.Directory( "hugo-themes" )}\""
+			+ $" --source \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/hugo-files" )}\""
 			// PEARL: these directories are relative to the configuration file, even when specified from the
 			// command-line and the current directory is elsewhere.
 			+ $" --destination \"{destinationDirectoryPath}\""
-			+ @" --contentDir C:\Users\MBV\Personal\Documents\digital-garden\obsidian\blog.michael.gr\content" );
+			+ $" --contentDir \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/content" )}\"" );
 		// --minify TODO
 		// --printPathWarnings    cannot use because these warnings keep randomly popping up.
 		// --printUnusedTemplates cannot use because the stack theme issues such a warning.
