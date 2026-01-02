@@ -18,6 +18,7 @@ public sealed class ScriptsMain
 		SysIo.Directory.SetCurrentDirectory( scriptsDirectory );
 #pragma warning restore RS0030 // Do not use banned APIs
 
-		Helpers.LaunchHugoServer();
+		Helpers.Do_michael_gr_hugo_debug();
+		//Helpers.Do_michael_gr_hugo_publish();
 	}
 }
