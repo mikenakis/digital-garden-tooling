@@ -80,7 +80,7 @@ static class Helpers
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
 		exec( digitalGardenDirectoryPath, "hugo", "build"
-			+ $" --baseURL https://blog2.michael.gr" // hostname (and path) to the root, e.g. https://spf13.com/
+			+ $" --baseURL https://blog.michael.gr" // hostname (and path) to the root, e.g. https://spf13.com/
 			+ " --minify" // minify any supported output format (HTML, XML etc.)
 			+ " --ignoreCache" // ignores the cache directory
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );

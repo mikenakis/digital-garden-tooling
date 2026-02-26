@@ -4,8 +4,6 @@
 	    <OutputType>Exe</OutputType>
 		<TargetFramework>net9.0</TargetFramework>
 		<Configurations>Debug;Optimized;Release;Develop</Configurations>
-		<!-- AssemblyName: The default is $(MSBuildProjectName) -->
-		<AssemblyName>$(MSBuildProjectName)-$(Configuration)</AssemblyName>
 	</PropertyGroup>
 
 	<Import Project="..\AllProjects.proj.xml" />
@@ -13,6 +11,8 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\MikeNakis.Kit\MikeNakis.Kit\MikeNakis.Kit.csproj" />
+		<ProjectReference Include="..\..\MikeNakis.Clio\MikeNakis.Clio\MikeNakis.Clio.csproj" />
+		<ProjectReference Include="..\..\MikeNakis.Console\MikeNakis.Console\MikeNakis.Console.csproj" />
 	</ItemGroup>
 
 </Project>
