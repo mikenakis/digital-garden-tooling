@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/_Solution Items/">
     <File Path=".editorconfig" />
+    <File Path=".gitignore" />
   </Folder>
   <Project Path="Scripting/Scripting.csproj" />
 </Solution>
