@@ -47,12 +47,11 @@ static class Helpers
 			// + " --printPathWarnings" // print warnings on duplicate target paths etc. PEARL: cannot use because these warnings keep randomly popping up.
 			// + " --printUnusedTemplates" // print warnings on unused templates. PEARL: cannot use because the stack theme issues such a warning.
 			+ " --printI18nWarnings" // print missing translations
-			+ " --buildFuture" // include content with publish date in the future
 			+ " --gc" // enable to run some cleanup tasks (remove unused cache files) after the build
 			+ " --cleanDestinationDir" // remove files from destination not found in static directories
 			+ " --logLevel info" // log level (debug|info|warn|error)
 			+ $" --themesDir \"{digitalGardenDirectoryPath.Directory( "hugo-themes" )}\""
-			+ $" --source \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/hugo-files" )}\""
+			+ $" --source \"{digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" )}\""
 			// PEARL: these directories are relative to the configuration file, even when specified from the
 			// command-line and the current directory is elsewhere.
 			+ $" --destination \"{destinationDirectoryPath}\""
@@ -70,6 +69,7 @@ static class Helpers
 			+ " --navigateToChanged"
 			+ " --buildDrafts" // include content marked as draft
 			+ " --buildExpired" // include expired content
+			+ " --buildFuture" // include content with publish date in the future
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
 	}
 
@@ -80,7 +80,6 @@ static class Helpers
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
 		exec( digitalGardenDirectoryPath, "hugo", "build"
-			+ $" --baseURL https://blog.michael.gr" // hostname (and path) to the root, e.g. https://spf13.com/
 			+ " --minify" // minify any supported output format (HTML, XML etc.)
 			+ " --ignoreCache" // ignores the cache directory
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
