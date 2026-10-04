@@ -2,7 +2,7 @@
   "profiles": {
     "Scripts": {
       "commandName": "Project",
-      "commandLineArgs": "hugo-debugX",
+      "commandLineArgs": "hugo-debug",
       "workingDirectory": "$(SolutionDir)"
     }
   }
