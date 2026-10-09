@@ -16,6 +16,3 @@
 
 # Local-build files (they contain secrets so they must never be committed.)
 /local-build*.bat
-
-# Fucking copilot instructions that nobody asked for.
-/.github/copilot-instructions.md

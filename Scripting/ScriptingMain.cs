@@ -1,5 +1,6 @@
 namespace Scripting;
 
+using MikeNakis.Clio.Extensions;
 using MikeNakis.Kit;
 using Clio = MikeNakis.Clio;
 using Sys = System;
