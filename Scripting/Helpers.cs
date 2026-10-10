@@ -1,6 +1,5 @@
 using MikeNakis.Kit;
 using MikeNakis.Kit.FileSystem;
-using static MikeNakis.Kit.GlobalStatics;
 using Sys = System;
 using SysDiag = System.Diagnostics;
 using SysIo = System.IO;
@@ -31,15 +30,6 @@ static class Helpers
 		} );
 	}
 
-	static DirectoryPath getDigitalGardenDirectoryPath()
-	{
-		//NOTE: when a script is launched from within obsidian, the current directory is the directory of the script.
-		Sys.Console.WriteLine( $"INFO: Current directory: '{DotNetHelpers.GetWorkingDirectoryPath()}'" );
-		DirectoryPath digitalGardenDirectoryPath = DotNetHelpers.GetWorkingDirectoryPath()?.GetParent()?.GetParent() ?? throw new AssertionFailureException();
-		Assert( digitalGardenDirectoryPath.GetDirectoryName() == "digital-garden" );
-		return digitalGardenDirectoryPath;
-	}
-
 	static string getHugoCommonArguments( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath )
 	{
 		return ""
@@ -58,9 +48,8 @@ static class Helpers
 			+ $" --contentDir \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/content" )}\"";
 	}
 
-	public static void Do_michael_gr_hugo_debug()
+	public static void Do_michael_gr_hugo_debug( DirectoryPath digitalGardenDirectoryPath )
 	{
-		DirectoryPath digitalGardenDirectoryPath = getDigitalGardenDirectoryPath();
 		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-debug" );
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
@@ -73,9 +62,8 @@ static class Helpers
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
 	}
 
-	public static void Do_michael_gr_hugo_publish()
+	public static void Do_michael_gr_hugo_publish( DirectoryPath digitalGardenDirectoryPath )
 	{
-		DirectoryPath digitalGardenDirectoryPath = getDigitalGardenDirectoryPath();
 		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
