@@ -2,7 +2,7 @@
   "profiles": {
     "Scripts": {
       "commandName": "Project",
-      "commandLineArgs": "hugo-debug",
+      "commandLineArgs": "--scripts-directory=D:\\Personal\\digital-garden\\obsidian\\blog.michael.gr hugo-debug",
       "workingDirectory": "$(SolutionDir)"
     }
   }
