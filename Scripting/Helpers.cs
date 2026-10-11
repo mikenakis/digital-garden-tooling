@@ -74,7 +74,7 @@ static class Helpers
 
 		Sys.Console.WriteLine( "Staging..." );
 		exec( destinationDirectoryPath, "git", "add ." );
-		Sys.Console.WriteLine( $"Committing... (Workind directory: {destinationDirectoryPath})" );
+		Sys.Console.WriteLine( $"Committing... (Working directory: {destinationDirectoryPath})" );
 		int exitCode = tryExec( destinationDirectoryPath, "git", "commit --quiet --message=\"single-click-commit\"" );
 		if( exitCode != 0 )
 		{
