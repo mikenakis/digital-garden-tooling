@@ -74,15 +74,15 @@ static class Helpers
 
 		Sys.Console.WriteLine( "Staging..." );
 		exec( destinationDirectoryPath, "git", "add ." );
-		Sys.Console.WriteLine( "Committing..." );
+		Sys.Console.WriteLine( $"Committing... (Workind directory: {destinationDirectoryPath})" );
 		int exitCode = tryExec( destinationDirectoryPath, "git", "commit --quiet --message=\"single-click-commit\"" );
 		if( exitCode != 0 )
 		{
-			Sys.Console.WriteLine( $"exit code {exitCode}" );
+			Sys.Console.WriteLine( $"Exit code {exitCode}" );
 		}
 		else
 		{
-			Sys.Console.WriteLine( "Pushing..." );
+			Sys.Console.WriteLine( $"Pushing... (Working directory: {destinationDirectoryPath})" );
 			exec( destinationDirectoryPath, "git", "push --quiet" );
 		}
 
