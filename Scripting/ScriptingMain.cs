@@ -12,11 +12,7 @@ public sealed class ScriptsMain
 	{
 		MikeNakis.Console.ConsoleHelpers.Run( false, () =>
 		{
-			// TODO: restore this call once MikeNakis.Kit is properly fixed. With MikeNakis.Kit coming from its NuGet
-			//   package (built on Linux), `StartupProjectDirectory.MakeRelative()` receives Kit's own source paths like
-			//   `/home/runner/work/MikeNakis.Kit/MikeNakis.Kit/MikeNakis.Kit/StartupProjectDirectory.cs`, which on Windows
-			//   are rooted but not fully qualified, so the assertion in `FileSystemPath.IsAbsolute()` fails.
-			//StartupProjectDirectory.Initialize();
+			StartupProjectDirectory.Initialize();
 
 			DirectoryPath workingDirectory = DotNetHelpers.GetWorkingDirectoryPath();
 			Sys.Console.WriteLine( $"INFO: Current directory: '{workingDirectory}'" );
