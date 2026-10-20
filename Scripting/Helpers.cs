@@ -1,8 +1,14 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Xml.Linq;
 using MikeNakis.Kit;
+using MikeNakis.Kit.Extensions;
 using MikeNakis.Kit.FileSystem;
 using Sys = System;
 using SysDiag = System.Diagnostics;
 using SysIo = System.IO;
+using SysRegex = System.Text.RegularExpressions;
+using SysXmlLinq = System.Xml.Linq;
 
 static class Helpers
 {
@@ -72,6 +78,9 @@ static class Helpers
 			+ " --ignoreCache" // ignores the cache directory
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
 
+		Sys.Console.WriteLine( "Stripping editor metadata from SVG files..." );
+		stripSvgEditorMetadata( destinationDirectoryPath );
+
 		Sys.Console.WriteLine( "Staging..." );
 		exec( destinationDirectoryPath, "git", "add ." );
 		Sys.Console.WriteLine( $"Committing... (Working directory: {destinationDirectoryPath})" );
@@ -88,6 +97,57 @@ static class Helpers
 
 		Sys.Console.Write( "Press any key to terminate: " );
 		Sys.Console.Read();
+	}
+
+	static readonly SysXmlLinq.XNamespace svgNamespace = "http://www.w3.org/2000/svg";
+	static readonly SysXmlLinq.XNamespace[] editorNamespaces =
+	{
+		"http://www.inkscape.org/namespaces/inkscape",
+		"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+	};
+	static readonly SysRegex.Regex inkscapeCssPropertyRegex = new( @"-inkscape-[a-z-]+:[^;]*;?", SysRegex.RegexOptions.Compiled );
+
+	static void stripSvgEditorMetadata( DirectoryPath directoryPath )
+	{
+		int count = 0;
+		foreach( FilePath filePath in directoryPath.EnumerateFiles( "*.svg", recursive: true ) )
+		{
+			SysXmlLinq.XDocument document = SysXmlLinq.XDocument.Parse( filePath.ReadAllText(), SysXmlLinq.LoadOptions.PreserveWhitespace );
+			SysXmlLinq.XElement root = document.Root.OrThrow();
+			bool changed = false;
+			foreach( SysXmlLinq.XElement element in root.DescendantsAndSelf().Where( e => e.Name == svgNamespace + "metadata" || editorNamespaces.Contains( e.Name.Namespace ) ).Collect() )
+			{
+				element.Remove();
+				changed = true;
+			}
+			foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes().Where( a => !a.IsNamespaceDeclaration && editorNamespaces.Contains( a.Name.Namespace ) ).Collect() )
+			{
+				attribute.Remove();
+				changed = true;
+			}
+			foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes( "style" ) )
+			{
+				string style = inkscapeCssPropertyRegex.Replace( attribute.Value, "" );
+				if( style == attribute.Value )
+					continue;
+				attribute.Value = style;
+				changed = true;
+			}
+			HashSet<string> usedNamespaces = root.DescendantsAndSelf().Select( e => e.Name.NamespaceName ) //
+				.Concat( root.DescendantsAndSelf().Attributes().Where( a => !a.IsNamespaceDeclaration ).Select( a => a.Name.NamespaceName ) ) //
+				.ToHashSet();
+			foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes().Where( a => a.Name.Namespace == SysXmlLinq.XNamespace.Xmlns && !usedNamespaces.Contains( a.Value ) ).Collect() )
+			{
+				attribute.Remove();
+				changed = true;
+			}
+			if( !changed )
+				continue;
+			string declaration = document.Declaration == null ? "" : document.Declaration + "\n";
+			filePath.WriteAllText( declaration + document.ToString( SysXmlLinq.SaveOptions.DisableFormatting ) );
+			count++;
+		}
+		Sys.Console.WriteLine( $"INFO: Stripped {count} SVG files." );
 	}
 
 	static int tryExec( DirectoryPath workingDirectoryPath, string command, string arguments )
