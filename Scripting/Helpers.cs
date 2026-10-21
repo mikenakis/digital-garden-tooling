@@ -47,11 +47,12 @@ static class Helpers
 			+ " --cleanDestinationDir" // remove files from destination not found in static directories
 			+ " --logLevel info" // log level (debug|info|warn|error)
 			+ $" --themesDir \"{digitalGardenDirectoryPath.Directory( "hugo-themes" )}\""
-			+ $" --source \"{digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" )}\""
+			// The source is in the `obsidian` repository so that Hugo can read the git info of the content; see hugo.yaml.
+			+ $" --source \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr" )}\""
+			+ $" --config \"{digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" ).File( "hugo.yaml" )}\""
 			// PEARL: these directories are relative to the configuration file, even when specified from the
 			// command-line and the current directory is elsewhere.
-			+ $" --destination \"{destinationDirectoryPath}\""
-			+ $" --contentDir \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/content" )}\"";
+			+ $" --destination \"{destinationDirectoryPath}\"";
 	}
 
 	public static void Do_michael_gr_hugo_debug( DirectoryPath digitalGardenDirectoryPath )
