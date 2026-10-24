@@ -38,8 +38,9 @@ static class Helpers
 		} );
 	}
 
-	static string getHugoCommonArguments( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath )
+	static string getHugoCommonArguments( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath, params string[] configFileNames )
 	{
+		DirectoryPath customizationsDirectoryPath = digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" );
 		return ""
 			// + " --panicOnWarning" // panic on first WARNING log PEARL: hugo does not offer the ability to print messages, so if we want to print anything it has to be a warning, so we cannot panic on them.
 			// + " --printPathWarnings" // print warnings on duplicate target paths etc. PEARL: cannot use because these warnings keep randomly popping up.
@@ -51,13 +52,14 @@ static class Helpers
 			+ $" --themesDir \"{digitalGardenDirectoryPath.Directory( "hugo-themes" )}\""
 			// The source is in the `obsidian` repository so that Hugo can read the git info of the content; see hugo.yaml.
 			+ $" --source \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr" )}\""
-			+ $" --config \"{digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" ).File( "hugo.yaml" )}\""
+			+ $" --config \"{configFileNames.Select( fileName => customizationsDirectoryPath.File( fileName ).Path ).MakeString( "," )}\""
 			// PEARL: these directories are relative to the configuration file, even when specified from the
 			// command-line and the current directory is elsewhere.
 			+ $" --destination \"{destinationDirectoryPath}\"";
 	}
 
-	// Hugo takes all SVGs from the preprocessed directories instead of the source directories; see hugo.yaml.
+	// Pre-processes all of the blog's SVGs (in content, assets and static) into `temp/preprocessed-svg`, from where the
+	// publish build takes them instead of from their source directories; see hugo-publish.yaml.
 	static void preprocessSvgFiles( DirectoryPath digitalGardenDirectoryPath )
 	{
 		DirectoryPath customizationsDirectoryPath = digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" );
@@ -153,8 +155,6 @@ static class Helpers
 	{
 		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-debug" );
 
-		preprocessSvgFiles( digitalGardenDirectoryPath );
-
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
 		exec( digitalGardenDirectoryPath, "hugo", "server"
 			+ " --disableFastRender"
@@ -162,7 +162,7 @@ static class Helpers
 			+ " --buildDrafts" // include content marked as draft
 			+ " --buildExpired" // include expired content
 			+ " --buildFuture" // include content with publish date in the future
-			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
+			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml" ) );
 	}
 
 	public static void Do_michael_gr_hugo_publish( DirectoryPath digitalGardenDirectoryPath )
@@ -175,7 +175,7 @@ static class Helpers
 		exec( digitalGardenDirectoryPath, "hugo", "build"
 			+ " --minify" // minify any supported output format (HTML, XML etc.)
 			+ " --ignoreCache" // ignores the cache directory
-			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
+			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml", "hugo-publish.yaml" ) );
 
 		Sys.Console.WriteLine( "Staging..." );
 		exec( destinationDirectoryPath, "git", "add ." );
