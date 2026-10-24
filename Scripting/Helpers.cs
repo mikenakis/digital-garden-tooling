@@ -169,6 +169,19 @@ static class Helpers
 	{
 		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
 
+		// Refuse to publish uncommitted changes, because posts get their "last updated" timestamps from git, so uncommitted
+		// changes would be published with wrong timestamps.
+		DirectoryPath obsidianDirectoryPath = digitalGardenDirectoryPath.Directory( "obsidian" );
+		string status = execAndCapture( obsidianDirectoryPath, "git", "status --porcelain" );
+		if( status.Length > 0 )
+		{
+			Sys.Console.WriteLine( $"ERROR: The working copy in '{obsidianDirectoryPath}' is not clean; commit first. Uncommitted changes:" );
+			Sys.Console.Write( status );
+			Sys.Console.Write( "Press any key to terminate: " );
+			Sys.Console.Read();
+			return;
+		}
+
 		preprocessSvgFiles( digitalGardenDirectoryPath );
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
@@ -259,6 +272,24 @@ static class Helpers
 		int exitCode = tryExec( workingDirectoryPath, command, arguments );
 		if( exitCode != 0 )
 			throw new ApplicationException( $"The command '{command}' returned {exitCode} in directory '{workingDirectoryPath}'" );
+	}
+
+	static string execAndCapture( DirectoryPath workingDirectoryPath, string command, string arguments )
+	{
+		SysDiag.ProcessStartInfo startInfo = new SysDiag.ProcessStartInfo( command, arguments );
+		startInfo.WorkingDirectory = workingDirectoryPath.Path;
+		startInfo.RedirectStandardOutput = true;
+		using( SysDiag.Process process = new SysDiag.Process() )
+		{
+			process.StartInfo = startInfo;
+			if( !process.Start() )
+				throw new SysIo.IOException();
+			string output = process.StandardOutput.ReadToEnd();
+			process.WaitForExit();
+			if( process.ExitCode != 0 )
+				throw new ApplicationException( $"The command '{command}' returned {process.ExitCode} in directory '{workingDirectoryPath}'" );
+			return output;
+		}
 	}
 
 	public static void Pause()
