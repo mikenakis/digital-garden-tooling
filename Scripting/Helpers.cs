@@ -6,8 +6,10 @@ using MikeNakis.Kit.Extensions;
 using MikeNakis.Kit.FileSystem;
 using Sys = System;
 using SysDiag = System.Diagnostics;
+using SysGlob = System.Globalization;
 using SysIo = System.IO;
 using SysRegex = System.Text.RegularExpressions;
+using SysText = System.Text;
 using SysXmlLinq = System.Xml.Linq;
 
 static class Helpers
@@ -55,9 +57,103 @@ static class Helpers
 			+ $" --destination \"{destinationDirectoryPath}\"";
 	}
 
+	// Hugo takes all SVGs from the preprocessed directories instead of the source directories; see hugo.yaml.
+	static void preprocessSvgFiles( DirectoryPath digitalGardenDirectoryPath )
+	{
+		DirectoryPath customizationsDirectoryPath = digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" );
+		DirectoryPath preprocessedDirectoryPath = digitalGardenDirectoryPath.RelativeDirectory( "temp/preprocessed-svg" );
+		preprocessSvgFiles( digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/content" ), preprocessedDirectoryPath.Directory( "content" ) );
+		preprocessSvgFiles( customizationsDirectoryPath.Directory( "assets" ), preprocessedDirectoryPath.Directory( "assets" ) );
+		preprocessSvgFiles( customizationsDirectoryPath.Directory( "static" ), preprocessedDirectoryPath.Directory( "static" ) );
+	}
+
+	static readonly FilePath inkscapeFilePath = DirectoryPath.FromAbsolutePath( Sys.Environment.GetFolderPath( Sys.Environment.SpecialFolder.ProgramFiles ) ).RelativeFile( @"Inkscape\bin\inkscape.com" );
+
+	// Pre-processes the source tree's SVGs into a target tree with the same layout, stripping editor metadata and converting
+	// text to paths. A target file is up to date when its timestamp equals that of its source file, so we never have to read
+	// unchanged source files.
+	static void preprocessSvgFiles( DirectoryPath sourceDirectoryPath, DirectoryPath targetDirectoryPath )
+	{
+		Sys.Console.WriteLine( $"INFO: Pre-processing SVG files from '{sourceDirectoryPath}'..." );
+		targetDirectoryPath.CreateIfNotExist();
+		HashSet<string> relativePaths = new( Sys.StringComparer.OrdinalIgnoreCase );
+		List<(FilePath Source, FilePath Target)> newFiles = new();
+		List<(FilePath Source, FilePath Target)> conversions = new();
+		foreach( FilePath sourceFilePath in sourceDirectoryPath.EnumerateFiles( "*.svg", recursive: true ) )
+		{
+			string relativePath = sourceDirectoryPath.GetRelativePathToChild( sourceFilePath );
+			relativePaths.Add( relativePath );
+			FilePath targetFilePath = targetDirectoryPath.RelativeFile( relativePath );
+			if( targetFilePath.Exists() && targetFilePath.LastWriteTimeUtc == sourceFilePath.LastWriteTimeUtc )
+				continue;
+			targetFilePath.Directory.CreateIfNotExist();
+			// Deleted first, so that a failed conversion leaves no stale file behind which would look up to date.
+			targetFilePath.DeleteIfExists();
+			newFiles.Add( (sourceFilePath, targetFilePath) );
+			string text = sourceFilePath.ReadAllText();
+			if( text.Contains( "<text", Sys.StringComparison.Ordinal ) || text.Contains( "<flowRoot", Sys.StringComparison.Ordinal ) )
+				conversions.Add( (sourceFilePath, targetFilePath) );
+			else
+				sourceFilePath.CopyTo( targetFilePath, overwrite: false );
+		}
+
+		// Inkscape takes a second or two to start, so we convert as many files per invocation as fit in a command line, which
+		// is at most 32767 characters including the terminating null. (See the documentation of CreateProcessW.)
+		const int maximumCommandLineLength = 32767 - 1;
+		// .NET builds the command line from the quoted file name, a space, and the arguments.
+		int commandLinePrefixLength = inkscapeFilePath.Path.Length + 3;
+		for( int index = 0; index < conversions.Count; )
+		{
+			int firstIndex = index;
+			SysText.StringBuilder arguments = new( "--actions=\"" );
+			for( ; index < conversions.Count; index++ )
+			{
+				int previousLength = arguments.Length;
+				(FilePath sourceFilePath, FilePath targetFilePath) = conversions[index];
+				arguments.Append( SysGlob.CultureInfo.InvariantCulture, $"file-open:{inkscapePathName( sourceFilePath )};export-text-to-path;export-plain-svg;export-filename:{inkscapePathName( targetFilePath )};export-do;file-close;" );
+				if( commandLinePrefixLength + arguments.Length + 1 > maximumCommandLineLength ) // +1 for the closing quote
+				{
+					arguments.Length = previousLength;
+					break;
+				}
+			}
+			if( index == firstIndex )
+				throw new ApplicationException( $"The command line for converting '{conversions[index].Source}' is too long" );
+			arguments.Append( '"' );
+			exec( targetDirectoryPath, inkscapeFilePath.Path, arguments.ToString() );
+		}
+
+		// Inkscape's plain SVG export still contains some editor metadata, so we strip all new files, including converted ones.
+		// The timestamp marks a file as up to date, so it is set last.
+		foreach( (FilePath sourceFilePath, FilePath targetFilePath) in newFiles )
+		{
+			if( !targetFilePath.Exists() )
+				throw new ApplicationException( $"Inkscape failed to convert '{sourceFilePath}'" );
+			string text = targetFilePath.ReadAllText();
+			string strippedText = stripSvgEditorMetadata( text );
+			if( strippedText != text )
+				targetFilePath.WriteAllText( strippedText );
+			targetFilePath.SetLastWriteTimeUtc( sourceFilePath.LastWriteTimeUtc );
+		}
+
+		int deleteCount = 0;
+		foreach( FilePath targetFilePath in targetDirectoryPath.EnumerateFiles( "*", recursive: true ).Collect() )
+		{
+			if( relativePaths.Contains( targetDirectoryPath.GetRelativePathToChild( targetFilePath ) ) )
+				continue;
+			targetFilePath.Delete();
+			deleteCount++;
+		}
+		Sys.Console.WriteLine( $"INFO: Copied {newFiles.Count - conversions.Count}, converted {conversions.Count}, deleted {deleteCount} SVG files." );
+
+		static string inkscapePathName( FilePath filePath ) => filePath.Path.Replace( '\\', '/' );
+	}
+
 	public static void Do_michael_gr_hugo_debug( DirectoryPath digitalGardenDirectoryPath )
 	{
 		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-debug" );
+
+		preprocessSvgFiles( digitalGardenDirectoryPath );
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
 		exec( digitalGardenDirectoryPath, "hugo", "server"
@@ -73,14 +169,13 @@ static class Helpers
 	{
 		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
 
+		preprocessSvgFiles( digitalGardenDirectoryPath );
+
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
 		exec( digitalGardenDirectoryPath, "hugo", "build"
 			+ " --minify" // minify any supported output format (HTML, XML etc.)
 			+ " --ignoreCache" // ignores the cache directory
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
-
-		Sys.Console.WriteLine( "Stripping editor metadata from SVG files..." );
-		stripSvgEditorMetadata( destinationDirectoryPath );
 
 		Sys.Console.WriteLine( "Staging..." );
 		exec( destinationDirectoryPath, "git", "add ." );
@@ -108,47 +203,41 @@ static class Helpers
 	};
 	static readonly SysRegex.Regex inkscapeCssPropertyRegex = new( @"-inkscape-[a-z-]+:[^;]*;?", SysRegex.RegexOptions.Compiled );
 
-	static void stripSvgEditorMetadata( DirectoryPath directoryPath )
+	static string stripSvgEditorMetadata( string svgText )
 	{
-		int count = 0;
-		foreach( FilePath filePath in directoryPath.EnumerateFiles( "*.svg", recursive: true ) )
+		SysXmlLinq.XDocument document = SysXmlLinq.XDocument.Parse( svgText, SysXmlLinq.LoadOptions.PreserveWhitespace );
+		SysXmlLinq.XElement root = document.Root.OrThrow();
+		bool changed = false;
+		foreach( SysXmlLinq.XElement element in root.DescendantsAndSelf().Where( e => e.Name == svgNamespace + "metadata" || editorNamespaces.Contains( e.Name.Namespace ) ).Collect() )
 		{
-			SysXmlLinq.XDocument document = SysXmlLinq.XDocument.Parse( filePath.ReadAllText(), SysXmlLinq.LoadOptions.PreserveWhitespace );
-			SysXmlLinq.XElement root = document.Root.OrThrow();
-			bool changed = false;
-			foreach( SysXmlLinq.XElement element in root.DescendantsAndSelf().Where( e => e.Name == svgNamespace + "metadata" || editorNamespaces.Contains( e.Name.Namespace ) ).Collect() )
-			{
-				element.Remove();
-				changed = true;
-			}
-			foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes().Where( a => !a.IsNamespaceDeclaration && editorNamespaces.Contains( a.Name.Namespace ) ).Collect() )
-			{
-				attribute.Remove();
-				changed = true;
-			}
-			foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes( "style" ) )
-			{
-				string style = inkscapeCssPropertyRegex.Replace( attribute.Value, "" );
-				if( style == attribute.Value )
-					continue;
-				attribute.Value = style;
-				changed = true;
-			}
-			HashSet<string> usedNamespaces = root.DescendantsAndSelf().Select( e => e.Name.NamespaceName ) //
-				.Concat( root.DescendantsAndSelf().Attributes().Where( a => !a.IsNamespaceDeclaration ).Select( a => a.Name.NamespaceName ) ) //
-				.ToHashSet();
-			foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes().Where( a => a.Name.Namespace == SysXmlLinq.XNamespace.Xmlns && !usedNamespaces.Contains( a.Value ) ).Collect() )
-			{
-				attribute.Remove();
-				changed = true;
-			}
-			if( !changed )
-				continue;
-			string declaration = document.Declaration == null ? "" : document.Declaration + "\n";
-			filePath.WriteAllText( declaration + document.ToString( SysXmlLinq.SaveOptions.DisableFormatting ) );
-			count++;
+			element.Remove();
+			changed = true;
 		}
-		Sys.Console.WriteLine( $"INFO: Stripped {count} SVG files." );
+		foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes().Where( a => !a.IsNamespaceDeclaration && editorNamespaces.Contains( a.Name.Namespace ) ).Collect() )
+		{
+			attribute.Remove();
+			changed = true;
+		}
+		foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes( "style" ) )
+		{
+			string style = inkscapeCssPropertyRegex.Replace( attribute.Value, "" );
+			if( style == attribute.Value )
+				continue;
+			attribute.Value = style;
+			changed = true;
+		}
+		HashSet<string> usedNamespaces = root.DescendantsAndSelf().Select( e => e.Name.NamespaceName ) //
+			.Concat( root.DescendantsAndSelf().Attributes().Where( a => !a.IsNamespaceDeclaration ).Select( a => a.Name.NamespaceName ) ) //
+			.ToHashSet();
+		foreach( SysXmlLinq.XAttribute attribute in root.DescendantsAndSelf().Attributes().Where( a => a.Name.Namespace == SysXmlLinq.XNamespace.Xmlns && !usedNamespaces.Contains( a.Value ) ).Collect() )
+		{
+			attribute.Remove();
+			changed = true;
+		}
+		if( !changed )
+			return svgText;
+		string declaration = document.Declaration == null ? "" : document.Declaration + "\n";
+		return declaration + document.ToString( SysXmlLinq.SaveOptions.DisableFormatting );
 	}
 
 	static int tryExec( DirectoryPath workingDirectoryPath, string command, string arguments )
