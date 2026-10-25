@@ -171,43 +171,67 @@ static class Helpers
 		exec( digitalGardenDirectoryPath, "hugo", "server"
 			+ " --disableFastRender"
 			+ " --navigateToChanged"
-			+ getHugoDebugBuildArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
-	}
-
-	public static void Do_michael_gr_hugo_build( DirectoryPath digitalGardenDirectoryPath )
-	{
-		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-debug" );
-
-		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
-		exec( digitalGardenDirectoryPath, "hugo", "build"
-			+ getHugoDebugBuildArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
-	}
-
-	static string getHugoDebugBuildArguments( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath )
-	{
-		return " --buildDrafts" // include content marked as draft
+			+ " --buildDrafts" // include content marked as draft
 			+ " --buildExpired" // include expired content
 			+ " --buildFuture" // include content with publish date in the future
-			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml" );
+			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml" ) );
+	}
+
+	// [Claude] Build into the publish directory, so that the build produces exactly the files that would be published, and
+	// so that it does not delete files from under a running `hugo-debug` server, which renders to `michael.gr-hugo-debug`.
+	public static void Do_michael_gr_hugo_build( DirectoryPath digitalGardenDirectoryPath )
+	{
+		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
+		buildRelease( digitalGardenDirectoryPath, destinationDirectoryPath );
 	}
 
 	public static void Do_michael_gr_hugo_publish( DirectoryPath digitalGardenDirectoryPath )
 	{
-		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
-
 		// Refuse to publish uncommitted changes, because posts get their "last updated" timestamps from git, so uncommitted
 		// changes would be published with wrong timestamps.
-		DirectoryPath obsidianDirectoryPath = digitalGardenDirectoryPath.Directory( "obsidian" );
-		string status = execAndCapture( obsidianDirectoryPath, "git", "status --porcelain" );
-		if( status.Length > 0 )
+		if( !isWorkingCopyClean( digitalGardenDirectoryPath.Directory( "obsidian" ) ) )
+			return;
+
+		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
+		buildRelease( digitalGardenDirectoryPath, destinationDirectoryPath );
+		commitAndPush( destinationDirectoryPath );
+
+		Sys.Console.Write( "Press any key to terminate: " );
+		Sys.Console.Read();
+		return;
+
+		static bool isWorkingCopyClean( DirectoryPath obsidianDirectoryPath )
 		{
+			string status = execAndCapture( obsidianDirectoryPath, "git", "status --porcelain" );
+			if( status.Length == 0 )
+				return true;
 			Sys.Console.WriteLine( $"ERROR: The working copy in '{obsidianDirectoryPath}' is not clean; commit first. Uncommitted changes:" );
 			Sys.Console.Write( status );
 			Sys.Console.Write( "Press any key to terminate: " );
 			Sys.Console.Read();
-			return;
+			return false;
 		}
 
+		static void commitAndPush( DirectoryPath destinationDirectoryPath )
+		{
+			Sys.Console.WriteLine( "Staging..." );
+			exec( destinationDirectoryPath, "git", "add ." );
+			Sys.Console.WriteLine( $"Committing... (Working directory: {destinationDirectoryPath})" );
+			int exitCode = tryExec( destinationDirectoryPath, "git", "commit --quiet --message=\"single-click-commit\"" );
+			if( exitCode != 0 )
+			{
+				Sys.Console.WriteLine( $"Exit code {exitCode}" );
+			}
+			else
+			{
+				Sys.Console.WriteLine( $"Pushing... (Working directory: {destinationDirectoryPath})" );
+				exec( destinationDirectoryPath, "git", "push --quiet" );
+			}
+		}
+	}
+
+	static void buildRelease( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath )
+	{
 		preprocessSvgFiles( digitalGardenDirectoryPath );
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
@@ -215,23 +239,6 @@ static class Helpers
 			+ " --minify" // minify any supported output format (HTML, XML etc.)
 			+ " --ignoreCache" // ignores the cache directory
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml", "hugo-publish.yaml" ) );
-
-		Sys.Console.WriteLine( "Staging..." );
-		exec( destinationDirectoryPath, "git", "add ." );
-		Sys.Console.WriteLine( $"Committing... (Working directory: {destinationDirectoryPath})" );
-		int exitCode = tryExec( destinationDirectoryPath, "git", "commit --quiet --message=\"single-click-commit\"" );
-		if( exitCode != 0 )
-		{
-			Sys.Console.WriteLine( $"Exit code {exitCode}" );
-		}
-		else
-		{
-			Sys.Console.WriteLine( $"Pushing... (Working directory: {destinationDirectoryPath})" );
-			exec( destinationDirectoryPath, "git", "push --quiet" );
-		}
-
-		Sys.Console.Write( "Press any key to terminate: " );
-		Sys.Console.Read();
 	}
 
 	static readonly SysXmlLinq.XNamespace svgNamespace = "http://www.w3.org/2000/svg";

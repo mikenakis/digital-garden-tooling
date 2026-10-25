@@ -25,7 +25,7 @@ public sealed class ScriptsMain
 					return;
 				Helpers.Do_michael_gr_hugo_debug( getDigitalGardenDirectoryPath( digitalGardenDirectoryArgument ) );
 			} );
-			Clio.IVerbArgument hugoBuildVerb = argumentParser.AddVerb( "hugo-build", description: "launches hugo to build the debug build of the blog without serving it", argumentParser =>
+			Clio.IVerbArgument hugoBuildVerb = argumentParser.AddVerb( "hugo-build", description: "launches hugo to build the release build of the blog without pushing it to production", argumentParser =>
 			{
 				if( !argumentParser.TryParse() )
 					return;
