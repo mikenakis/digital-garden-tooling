@@ -80,6 +80,7 @@ static class Helpers
 		HashSet<string> relativePaths = new( Sys.StringComparer.OrdinalIgnoreCase );
 		List<(FilePath Source, FilePath Target)> newFiles = new();
 		List<(FilePath Source, FilePath Target)> conversions = new();
+		List<string> fontErrors = new();
 		foreach( FilePath sourceFilePath in sourceDirectoryPath.EnumerateFiles( "*.svg", recursive: true ) )
 		{
 			string relativePath = sourceDirectoryPath.GetRelativePathToChild( sourceFilePath );
@@ -93,9 +94,21 @@ static class Helpers
 			newFiles.Add( (sourceFilePath, targetFilePath) );
 			string text = sourceFilePath.ReadAllText();
 			if( text.Contains( "<text", Sys.StringComparison.Ordinal ) || text.Contains( "<flowRoot", Sys.StringComparison.Ordinal ) )
+			{
+				fontErrors.AddRange( findFontErrors( sourceFilePath, text ) );
 				conversions.Add( (sourceFilePath, targetFilePath) );
+			}
 			else
 				sourceFilePath.CopyTo( targetFilePath, overwrite: false );
+		}
+
+		// [Claude] Refuse to convert while any text has a font error.
+		// The target files of changed sources have already been deleted, so the same sources are checked again on the next run.
+		if( fontErrors.Count > 0 )
+		{
+			foreach( string fontError in fontErrors )
+				Sys.Console.WriteLine( $"ERROR: {fontError}" );
+			throw new ApplicationException( $"Found {fontErrors.Count} SVG font errors; the only allowed fonts are {string.Join( ", ", allowedFontFamilies )}, without font-variation-settings or font-stretch" );
 		}
 
 		// Inkscape takes a second or two to start, so we convert as many files per invocation as fit in a command line, which
@@ -228,6 +241,66 @@ static class Helpers
 		"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
 	};
 	static readonly SysRegex.Regex inkscapeCssPropertyRegex = new( @"-inkscape-[a-z-]+:[^;]*;?", SysRegex.RegexOptions.Compiled );
+
+	// [Claude] The allowed fonts are the ones installed by the "Setting up Windows" post (`2022/2022-12-setting-up-windows`).
+	// Inkscape (text-to-path) and Chromium (Obsidian, `hugo server`) resolve any other font, including generic names like
+	// `sans-serif`, each in their own way, so the published SVG would differ from what was seen while editing.
+	// [Claude] The fonts are installed as static files, so each width of Noto Sans is a family of its own.
+	// Chromium ignores `font-stretch` for such families, so narrower text must name its width family.
+	static readonly string[] allowedFontFamilies = { "Anton", "Bitter", "Noto Sans", "Noto Sans SemiCondensed", "Noto Sans Condensed", "Noto Sans ExtraCondensed", "Noto Sans Mono", "EB Garamond" };
+	static readonly HashSet<SysXmlLinq.XName> textElementNames = new[] { "text", "tspan", "textPath", "flowRoot", "flowPara", "flowSpan", "flowDiv" }.Select( name => svgNamespace + name ).ToHashSet();
+
+	// [Claude] Return an error message for each piece of text in the SVG whose font is not one of the allowed fonts, or
+	// whose font is varied by `font-variation-settings` or `font-stretch`.
+	// The font of a piece of text is the first family listed in its effective `font-family`.
+	// Chromium applies neither `font-variation-settings` nor `font-stretch` to the installed static fonts, while Inkscape
+	// and Firefox do, so text that uses either would look different in Obsidian than in the published SVG.
+	static IEnumerable<string> findFontErrors( FilePath filePath, string svgText )
+	{
+		SysXmlLinq.XElement root = SysXmlLinq.XDocument.Parse( svgText ).Root.OrThrow();
+		if( root.Descendants( svgNamespace + "style" ).Any( e => e.Value.Contains( "font-", Sys.StringComparison.Ordinal ) ) )
+			yield return $"'{filePath}': a <style> element sets font properties, which this check cannot follow";
+		foreach( SysXmlLinq.XElement element in root.Descendants().Where( e => textElementNames.Contains( e.Name ) ) )
+		{
+			string text = string.Concat( element.Nodes().OfType<SysXmlLinq.XText>().Select( t => t.Value ) ).Trim();
+			if( text.Length == 0 )
+				continue;
+			string? fontFamily = getEffectiveProperty( element, "font-family" );
+			if( fontFamily == null )
+				yield return $"'{filePath}': text '{text}' has no font-family";
+			else if( !allowedFontFamilies.Contains( fontFamily.Split( ',' )[0].Trim().Trim( '\'', '"' ) ) )
+				yield return $"'{filePath}': text '{text}' uses font-family {fontFamily}";
+			string? fontVariationSettings = getEffectiveProperty( element, "font-variation-settings" );
+			if( fontVariationSettings is not null and not "normal" )
+				yield return $"'{filePath}': text '{text}' uses font-variation-settings {fontVariationSettings}";
+			string? fontStretch = getEffectiveProperty( element, "font-stretch" );
+			if( fontStretch is not null and not "normal" and not "100%" )
+				yield return $"'{filePath}': text '{text}' uses font-stretch {fontStretch}";
+		}
+	}
+
+	// [Claude] Return the value of the property in effect for the element, from the element itself or the nearest ancestor
+	// that sets it.
+	// On each element the `style` attribute is checked before the presentation attribute of the same name, because CSS
+	// overrides SVG presentation attributes.
+	static string? getEffectiveProperty( SysXmlLinq.XElement element, string propertyName )
+	{
+		for( SysXmlLinq.XElement? current = element; current != null; current = current.Parent )
+		{
+			string? style = current.Attribute( "style" )?.Value;
+			if( style != null )
+				foreach( string declaration in style.Split( ';' ) )
+				{
+					string[] parts = declaration.Split( ':', 2 );
+					if( parts.Length == 2 && parts[0].Trim() == propertyName )
+						return parts[1].Trim();
+				}
+			string? attribute = current.Attribute( propertyName )?.Value;
+			if( attribute != null )
+				return attribute.Trim();
+		}
+		return null;
+	}
 
 	static string stripSvgEditorMetadata( string svgText )
 	{
