@@ -13,7 +13,7 @@
 	<ItemGroup>
 		<PackageReference Include="MikeNakis.Kit-$(PackagesConfiguration)" Version="5.7.0" PrivateAssets="All" />
 		<PackageReference Include="MikeNakis.Clio-$(PackagesConfiguration)" Version="6.3.0" PrivateAssets="All" />
-		<PackageReference Include="MikeNakis.Console-$(PackagesConfiguration)" Version="5.1.24" PrivateAssets="All" />
+		<PackageReference Include="MikeNakis.Console-$(PackagesConfiguration)" Version="5.2.0" PrivateAssets="All" />
 	</ItemGroup>
 
 </Project>
