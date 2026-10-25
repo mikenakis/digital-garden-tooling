@@ -14,30 +14,38 @@ public sealed class ScriptsMain
 		{
 			StartupProjectDirectory.Initialize();
 
-			DirectoryPath workingDirectory = DotNetHelpers.GetWorkingDirectoryPath();
-			Sys.Console.WriteLine( $"INFO: Current directory: '{workingDirectory}'" );
+			Sys.Console.WriteLine( $"INFO: Current directory: '{DotNetHelpers.GetWorkingDirectoryPath()}'" );
 			Sys.Console.WriteLine( $"INFO: Arguments: [{string.Join( ", ", arguments )}]" );
 
 			Clio.ArgumentParser argumentParser = new();
 			Clio.IOptionArgument<string> digitalGardenDirectoryArgument = argumentParser.AddRequiredStringOption( "digital-garden-directory", description: "The digital garden directory" );
-			Clio.IVerbArgument hugoDebugVerb = argumentParser.AddVerb( "hugo-debug", description: "launches hugo to build and serve the debug build of the blog", argumentParser =>
+			Clio.IVerbArgument hugoDebugVerb = argumentParser.AddVerb( "hugo-debug", description: "launches hugo to build the debug build of the blog and serve it", argumentParser =>
 			{
 				if( !argumentParser.TryParse() )
 					return;
-				DirectoryPath digitalGardenDirectoryPath = DirectoryPath.FromAbsoluteOrRelativePath( digitalGardenDirectoryArgument.Value, workingDirectory );
-				Helpers.Do_michael_gr_hugo_debug( digitalGardenDirectoryPath );
+				Helpers.Do_michael_gr_hugo_debug( getDigitalGardenDirectoryPath( digitalGardenDirectoryArgument ) );
 			} );
-			Clio.IVerbArgument hugoPublishVerb = argumentParser.AddVerb( "hugo-publish", description: "launches hugo to build the release build of the blog", argumentParser =>
+			Clio.IVerbArgument hugoBuildVerb = argumentParser.AddVerb( "hugo-build", description: "launches hugo to build the debug build of the blog without serving it", argumentParser =>
 			{
 				if( !argumentParser.TryParse() )
 					return;
-				DirectoryPath digitalGardenDirectoryPath = DirectoryPath.FromAbsoluteOrRelativePath( digitalGardenDirectoryArgument.Value, workingDirectory );
-				Helpers.Do_michael_gr_hugo_publish( digitalGardenDirectoryPath );
+				Helpers.Do_michael_gr_hugo_build( getDigitalGardenDirectoryPath( digitalGardenDirectoryArgument ) );
+			} );
+			Clio.IVerbArgument hugoPublishVerb = argumentParser.AddVerb( "hugo-publish", description: "launches hugo to build the release build of the blog and push it to production", argumentParser =>
+			{
+				if( !argumentParser.TryParse() )
+					return;
+				Helpers.Do_michael_gr_hugo_publish( getDigitalGardenDirectoryPath( digitalGardenDirectoryArgument ) );
 			} );
 			if( !argumentParser.TryParse( arguments ) )
 				return -1;
 
 			return 0;
 		} );
+	}
+
+	static DirectoryPath getDigitalGardenDirectoryPath( Clio.IOptionArgument<string> digitalGardenDirectoryArgument )
+	{
+		return DirectoryPath.FromAbsoluteOrRelativePath( digitalGardenDirectoryArgument.Value, DotNetHelpers.GetWorkingDirectoryPath() );
 	}
 }

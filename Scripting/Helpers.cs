@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Xml.Linq;
 using MikeNakis.Kit;
 using MikeNakis.Kit.Extensions;
 using MikeNakis.Kit.FileSystem;
@@ -159,10 +158,24 @@ static class Helpers
 		exec( digitalGardenDirectoryPath, "hugo", "server"
 			+ " --disableFastRender"
 			+ " --navigateToChanged"
-			+ " --buildDrafts" // include content marked as draft
+			+ getHugoDebugBuildArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
+	}
+
+	public static void Do_michael_gr_hugo_build( DirectoryPath digitalGardenDirectoryPath )
+	{
+		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-debug" );
+
+		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
+		exec( digitalGardenDirectoryPath, "hugo", "build"
+			+ getHugoDebugBuildArguments( digitalGardenDirectoryPath, destinationDirectoryPath ) );
+	}
+
+	static string getHugoDebugBuildArguments( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath )
+	{
+		return " --buildDrafts" // include content marked as draft
 			+ " --buildExpired" // include expired content
 			+ " --buildFuture" // include content with publish date in the future
-			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml" ) );
+			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml" );
 	}
 
 	public static void Do_michael_gr_hugo_publish( DirectoryPath digitalGardenDirectoryPath )
@@ -297,4 +310,44 @@ static class Helpers
 		Sys.Console.Write( "Press [Enter] to terminate: " );
 		Sys.Console.ReadLine();
 	}
+}
+
+static class Extensions
+{
+	/// <summary>
+	/// Returns all of the <see cref="SysXmlLinq.XAttribute"/>s for each <see cref="SysXmlLinq.XElement"/> of
+	/// this <see cref="IEnumerable{T}"/> of <see cref="SysXmlLinq.XElement"/>.
+	/// </summary>
+	/// <returns>
+	/// An <see cref="IEnumerable{T}"/> of <see cref="SysXmlLinq.XAttribute"/> containing the XML
+	/// Attributes for every <see cref="SysXmlLinq.XElement"/> in the target <see cref="IEnumerable{T}"/>
+	/// of <see cref="SysXmlLinq.XElement"/>.
+	/// </returns>
+	public static IEnumerable<SysXmlLinq.XAttribute> Attributes( this IEnumerable<SysXmlLinq.XElement?> source ) => SysXmlLinq.Extensions.Attributes( source );
+
+	/// <summary>
+	/// Returns an <see cref="IEnumerable{T}"/> of <see cref="SysXmlLinq.XElement"/> containing the
+	/// <see cref="SysXmlLinq.XElement"/> and it's descendants (children and children's children down
+	/// to the leaf nodes).  This is done for each <see cref="SysXmlLinq.XElement"/> in this <see cref="IEnumerable{T}"/>
+	/// of <see cref="SysXmlLinq.XElement"/>.
+	/// </summary>
+	/// <returns>
+	/// An <see cref="IEnumerable{T}"/> of <see cref="SysXmlLinq.XElement"/> containing the
+	/// <see cref="SysXmlLinq.XElement"/> and it's descendants (children and children's children down
+	/// to the leaf nodes).  This is done for each <see cref="SysXmlLinq.XElement"/> in this <see cref="IEnumerable{T}"/>
+	/// of <see cref="SysXmlLinq.XElement"/>.
+	/// </returns>
+	public static IEnumerable<SysXmlLinq.XElement> DescendantsAndSelf( this IEnumerable<SysXmlLinq.XElement?> source ) => SysXmlLinq.Extensions.DescendantsAndSelf( source );
+
+	/// <summary>
+	/// Returns the <see cref="SysXmlLinq.XAttribute"/>s that have a matching <see cref="SysXmlLinq.XName"/>.  Each
+	/// <see cref="SysXmlLinq.XElement"/>'s <see cref="SysXmlLinq.XAttribute"/>s in the target <see cref="IEnumerable{TemporaryFile}"/>
+	/// of <see cref="SysXmlLinq.XElement"/> are scanned for a matching <see cref="SysXmlLinq.XName"/>.
+	/// </summary>
+	/// <returns>
+	/// An <see cref="IEnumerable{T}"/> of <see cref="SysXmlLinq.XAttribute"/> containing the XML
+	/// Attributes with a matching <see cref="SysXmlLinq.XName"/> for every <see cref="SysXmlLinq.XElement"/> in
+	/// the target <see cref="IEnumerable{T}"/> of <see cref="SysXmlLinq.XElement"/>.
+	/// </returns>
+	public static IEnumerable<SysXmlLinq.XAttribute> Attributes( this IEnumerable<SysXmlLinq.XElement?> source, SysXmlLinq.XName? name ) => SysXmlLinq.Extensions.Attributes( source, name );
 }
