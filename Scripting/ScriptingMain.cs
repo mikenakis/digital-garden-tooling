@@ -25,7 +25,15 @@ public sealed class ScriptsMain
 					return;
 				Helpers.Do_michael_gr_hugo_debug( getDigitalGardenDirectoryPath( digitalGardenDirectoryArgument ) );
 			} );
-			Clio.IVerbArgument hugoBuildVerb = argumentParser.AddVerb( "hugo-build", description: "launches hugo to build the release build of the blog without pushing it to production", argumentParser =>
+			Clio.IVerbArgument hugoSnapshotVerb = argumentParser.AddVerb( "hugo-snapshot", description: "launches hugo to build the debug build of the blog once, without serving it", argumentParser =>
+			{
+				Clio.IOptionArgument<string> destinationArgument = argumentParser.AddRequiredStringOption( "destination", description: "The directory to build into" );
+				Clio.IOptionArgument<string> baseUrlArgument = argumentParser.AddRequiredStringOption( "base-url", description: "The URL at which the build will be served" );
+				if( !argumentParser.TryParse() )
+					return;
+				Helpers.Do_michael_gr_hugo_snapshot( getDigitalGardenDirectoryPath( digitalGardenDirectoryArgument ), DirectoryPath.FromAbsoluteOrRelativePath( destinationArgument.Value, DotNetHelpers.GetWorkingDirectoryPath() ), baseUrlArgument.Value );
+			} );
+			Clio.IVerbArgument hugoBuildVerb =argumentParser.AddVerb( "hugo-build", description: "launches hugo to build the release build of the blog without pushing it to production", argumentParser =>
 			{
 				if( !argumentParser.TryParse() )
 					return;

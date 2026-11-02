@@ -177,8 +177,29 @@ static class Helpers
 			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml" ) );
 	}
 
-	// [Claude] Build into the publish directory, so that the build produces exactly the files that would be published, and
-	// so that it does not delete files from under a running `hugo-debug` server, which renders to `michael.gr-hugo-debug`.
+	// [Claude] Builds the same site as `hugo-debug` once, without serving it, so that a tool (the blog-screenshots
+	// [Claude] trinket) can serve it on a port of its own while a `hugo-debug` server keeps running.
+	// [Claude] The development environment is requested explicitly, because `hugo build` defaults to production,
+	// [Claude] while `hugo server` (which `hugo-debug` runs) defaults to development, and the templates may differ
+	// [Claude] between the two.
+	// [Claude] The build gets a resource directory (from hugo-snapshot.yaml) and a cache directory of its own,
+	// [Claude] because it would otherwise write to the ones that a running `hugo-debug` server uses.
+	public static void Do_michael_gr_hugo_snapshot( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath, string baseUrl )
+	{
+		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
+		exec( digitalGardenDirectoryPath, "hugo", "build"
+			+ " --environment development"
+			+ " --buildDrafts" // include content marked as draft
+			+ " --buildExpired" // include expired content
+			+ " --buildFuture" // include content with publish date in the future
+			+ $" --baseURL \"{baseUrl}\""
+			+ $" --cacheDir \"{digitalGardenDirectoryPath.RelativeDirectory( "temp/hugo-snapshot/cache" )}\""
+			+ getHugoCommonArguments( digitalGardenDirectoryPath, destinationDirectoryPath, "hugo.yaml", "hugo-snapshot.yaml" ) );
+	}
+
+	// [Claude] Build into the publish directory, so that the build produces exactly the files that would be published,
+	// [Claude] and so that it does not delete files from under a running `hugo-debug` server, which renders to
+	// [Claude] `michael.gr-hugo-debug`.
 	public static void Do_michael_gr_hugo_build( DirectoryPath digitalGardenDirectoryPath )
 	{
 		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
@@ -249,7 +270,8 @@ static class Helpers
 	};
 	static readonly SysRegex.Regex inkscapeCssPropertyRegex = new( @"-inkscape-[a-z-]+:[^;]*;?", SysRegex.RegexOptions.Compiled );
 
-	// [Claude] The allowed fonts are the ones installed by the "Setting up Windows" post (`2022/2022-12-setting-up-windows`).
+	// [Claude] The allowed fonts are the ones installed by the "Setting up Windows" post
+	// [Claude] (`2022/2022-12-setting-up-windows`).
 	// Inkscape (text-to-path) and Chromium (Obsidian, `hugo server`) resolve any other font, including generic names like
 	// `sans-serif`, each in their own way, so the published SVG would differ from what was seen while editing.
 	// [Claude] The fonts are installed as static files, so each width of Noto Sans is a family of its own.
@@ -286,8 +308,8 @@ static class Helpers
 		}
 	}
 
-	// [Claude] Return the value of the property in effect for the element, from the element itself or the nearest ancestor
-	// that sets it.
+	// [Claude] Return the value of the property in effect for the element, from the element itself or the nearest
+	// [Claude] ancestor that sets it.
 	// On each element the `style` attribute is checked before the presentation attribute of the same name, because CSS
 	// overrides SVG presentation attributes.
 	static string? getEffectiveProperty( SysXmlLinq.XElement element, string propertyName )
