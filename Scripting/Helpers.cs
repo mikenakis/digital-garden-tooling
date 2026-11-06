@@ -163,9 +163,15 @@ static class Helpers
 		static string inkscapePathName( FilePath filePath ) => filePath.Path.Replace( '\\', '/' );
 	}
 
+	// [Claude] The output of Hugo goes to Temp, because it can be regenerated, and the publish directory can be cloned
+	// [Claude] again from its remote.
+	static readonly DirectoryPath hugoOutputDirectoryPath = DotNetHelpers.GetTempDirectoryPath().Directory( "michael.gr-hugo" );
+	static readonly DirectoryPath hugoDebugDirectoryPath = hugoOutputDirectoryPath.Directory( "debug" );
+	static readonly DirectoryPath hugoPublishDirectoryPath = hugoOutputDirectoryPath.Directory( "publish" );
+
 	public static void Do_michael_gr_hugo_debug( DirectoryPath digitalGardenDirectoryPath )
 	{
-		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-debug" );
+		DirectoryPath destinationDirectoryPath = hugoDebugDirectoryPath;
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
 		exec( digitalGardenDirectoryPath, "hugo", "server"
@@ -199,10 +205,10 @@ static class Helpers
 
 	// [Claude] Build into the publish directory, so that the build produces exactly the files that would be published,
 	// [Claude] and so that it does not delete files from under a running `hugo-debug` server, which renders to
-	// [Claude] `michael.gr-hugo-debug`.
+	// [Claude] `michael.gr-hugo/debug` in Temp.
 	public static void Do_michael_gr_hugo_build( DirectoryPath digitalGardenDirectoryPath )
 	{
-		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
+		DirectoryPath destinationDirectoryPath = hugoPublishDirectoryPath;
 		buildRelease( digitalGardenDirectoryPath, destinationDirectoryPath );
 	}
 
@@ -213,7 +219,7 @@ static class Helpers
 		if( !isWorkingCopyClean( digitalGardenDirectoryPath.Directory( "obsidian" ) ) )
 			return;
 
-		DirectoryPath destinationDirectoryPath = digitalGardenDirectoryPath.Directory( "michael.gr-hugo-publish" );
+		DirectoryPath destinationDirectoryPath = hugoPublishDirectoryPath;
 		buildRelease( digitalGardenDirectoryPath, destinationDirectoryPath );
 		commitAndPush( destinationDirectoryPath );
 
