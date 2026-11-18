@@ -68,7 +68,11 @@ static class Helpers
 		preprocessSvgFiles( customizationsDirectoryPath.Directory( "static" ), preprocessedDirectoryPath.Directory( "static" ) );
 	}
 
-	static readonly FilePath inkscapeFilePath = DirectoryPath.FromAbsolutePath( Sys.Environment.GetFolderPath( Sys.Environment.SpecialFolder.ProgramFiles ) ).RelativeFile( @"Inkscape\bin\inkscape.com" );
+	// [Claude] On Windows, Inkscape is run from its default install location, which is not necessarily on the PATH.
+	// [Claude] On Linux, Inkscape is found through the PATH.
+	static readonly string inkscapeCommand = Sys.OperatingSystem.IsWindows()
+		? DirectoryPath.FromAbsolutePath( Sys.Environment.GetFolderPath( Sys.Environment.SpecialFolder.ProgramFiles ) ).RelativeFile( @"Inkscape\bin\inkscape.com" ).Path
+		: "inkscape";
 
 	// Pre-processes the source tree's SVGs into a target tree with the same layout, stripping editor metadata and converting
 	// text to paths. A target file is up to date when its timestamp equals that of its source file, so we never have to read
@@ -115,7 +119,7 @@ static class Helpers
 		// is at most 32767 characters including the terminating null. (See the documentation of CreateProcessW.)
 		const int maximumCommandLineLength = 32767 - 1;
 		// .NET builds the command line from the quoted file name, a space, and the arguments.
-		int commandLinePrefixLength = inkscapeFilePath.Path.Length + 3;
+		int commandLinePrefixLength = inkscapeCommand.Length + 3;
 		for( int index = 0; index < conversions.Count; )
 		{
 			int firstIndex = index;
@@ -134,7 +138,7 @@ static class Helpers
 			if( index == firstIndex )
 				throw new ApplicationException( $"The command line for converting '{conversions[index].Source}' is too long" );
 			arguments.Append( '"' );
-			exec( targetDirectoryPath, inkscapeFilePath.Path, arguments.ToString() );
+			exec( targetDirectoryPath, inkscapeCommand, arguments.ToString() );
 		}
 
 		// Inkscape's plain SVG export still contains some editor metadata, so we strip all new files, including converted ones.
