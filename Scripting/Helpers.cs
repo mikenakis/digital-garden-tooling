@@ -5,7 +5,6 @@ using MikeNakis.Kit.Extensions;
 using MikeNakis.Kit.FileSystem;
 using Sys = System;
 using SysDiag = System.Diagnostics;
-using SysGlob = System.Globalization;
 using SysIo = System.IO;
 using SysRegex = System.Text.RegularExpressions;
 using SysText = System.Text;
@@ -68,12 +67,6 @@ static class Helpers
 		preprocessSvgFiles( customizationsDirectoryPath.Directory( "static" ), preprocessedDirectoryPath.Directory( "static" ) );
 	}
 
-	// [Claude] On Windows, Inkscape is run from its default install location, which is not necessarily on the PATH.
-	// [Claude] On Linux, Inkscape is found through the PATH.
-	static readonly string inkscapeCommand = Sys.OperatingSystem.IsWindows()
-		? DirectoryPath.FromAbsolutePath( Sys.Environment.GetFolderPath( Sys.Environment.SpecialFolder.ProgramFiles ) ).RelativeFile( @"Inkscape\bin\inkscape.com" ).Path
-		: "inkscape";
-
 	// Pre-processes the source tree's SVGs into a target tree with the same layout, stripping editor metadata and converting
 	// text to paths. A target file is up to date when its timestamp equals that of its source file, so we never have to read
 	// unchanged source files.
@@ -83,7 +76,7 @@ static class Helpers
 		targetDirectoryPath.CreateIfNotExist();
 		HashSet<string> relativePaths = new( Sys.StringComparer.OrdinalIgnoreCase );
 		List<(FilePath Source, FilePath Target)> newFiles = new();
-		List<(FilePath Source, FilePath Target)> conversions = new();
+		List<(FilePath Source, FilePath Target, string Text)> conversions = new();
 		List<string> fontErrors = new();
 		foreach( FilePath sourceFilePath in sourceDirectoryPath.EnumerateFiles( "*.svg", recursive: true ) )
 		{
@@ -100,7 +93,7 @@ static class Helpers
 			if( text.Contains( "<text", Sys.StringComparison.Ordinal ) || text.Contains( "<flowRoot", Sys.StringComparison.Ordinal ) )
 			{
 				fontErrors.AddRange( findFontErrors( sourceFilePath, text ) );
-				conversions.Add( (sourceFilePath, targetFilePath) );
+				conversions.Add( (sourceFilePath, targetFilePath, text) );
 			}
 			else
 				sourceFilePath.CopyTo( targetFilePath, overwrite: false );
@@ -115,41 +108,27 @@ static class Helpers
 			throw new ApplicationException( $"Found {fontErrors.Count} SVG font errors; the only allowed fonts are {string.Join( ", ", allowedFontFamilies )}, without font-variation-settings or font-stretch" );
 		}
 
-		// Inkscape takes a second or two to start, so we convert as many files per invocation as fit in a command line, which
-		// is at most 32767 characters including the terminating null. (See the documentation of CreateProcessW.)
-		const int maximumCommandLineLength = 32767 - 1;
-		// .NET builds the command line from the quoted file name, a space, and the arguments.
-		int commandLinePrefixLength = inkscapeCommand.Length + 3;
-		for( int index = 0; index < conversions.Count; )
+		// [Claude] Convert the text of all files before writing any of them, so that a file with an error is checked again
+		// [Claude] on the next run, the same way as a file with a font error.
+		Dictionary<string, string> convertedTexts = new();
+		List<string> conversionErrors = new();
+		foreach( (FilePath sourceFilePath, FilePath targetFilePath, string text) in conversions )
+			convertedTexts.Add( targetFilePath.Path, SvgTextToPaths.Convert( sourceFilePath, text, conversionErrors ) );
+		if( conversionErrors.Count > 0 )
 		{
-			int firstIndex = index;
-			SysText.StringBuilder arguments = new( "--actions=\"" );
-			for( ; index < conversions.Count; index++ )
-			{
-				int previousLength = arguments.Length;
-				(FilePath sourceFilePath, FilePath targetFilePath) = conversions[index];
-				arguments.Append( SysGlob.CultureInfo.InvariantCulture, $"file-open:{inkscapePathName( sourceFilePath )};export-text-to-path;export-plain-svg;export-filename:{inkscapePathName( targetFilePath )};export-do;file-close;" );
-				if( commandLinePrefixLength + arguments.Length + 1 > maximumCommandLineLength ) // +1 for the closing quote
-				{
-					arguments.Length = previousLength;
-					break;
-				}
-			}
-			if( index == firstIndex )
-				throw new ApplicationException( $"The command line for converting '{conversions[index].Source}' is too long" );
-			arguments.Append( '"' );
-			exec( targetDirectoryPath, inkscapeCommand, arguments.ToString() );
+			foreach( string conversionError in conversionErrors )
+				Sys.Console.WriteLine( $"ERROR: {conversionError}" );
+			throw new ApplicationException( $"Found {conversionErrors.Count} SVG text errors" );
 		}
 
-		// Inkscape's plain SVG export still contains some editor metadata, so we strip all new files, including converted ones.
+		// [Claude] Strip the editor metadata from all new files, including the converted ones.
 		// The timestamp marks a file as up to date, so it is set last.
 		foreach( (FilePath sourceFilePath, FilePath targetFilePath) in newFiles )
 		{
-			if( !targetFilePath.Exists() )
-				throw new ApplicationException( $"Inkscape failed to convert '{sourceFilePath}'" );
-			string text = targetFilePath.ReadAllText();
+			bool converted = convertedTexts.TryGetValue( targetFilePath.Path, out string? convertedText );
+			string text = convertedText ?? targetFilePath.ReadAllText();
 			string strippedText = stripSvgEditorMetadata( text );
-			if( strippedText != text )
+			if( converted || strippedText != text )
 				targetFilePath.WriteAllText( strippedText );
 			targetFilePath.SetLastWriteTimeUtc( sourceFilePath.LastWriteTimeUtc );
 		}
@@ -163,8 +142,6 @@ static class Helpers
 			deleteCount++;
 		}
 		Sys.Console.WriteLine( $"INFO: Copied {newFiles.Count - conversions.Count}, converted {conversions.Count}, deleted {deleteCount} SVG files." );
-
-		static string inkscapePathName( FilePath filePath ) => filePath.Path.Replace( '\\', '/' );
 	}
 
 	// [Claude] The output of Hugo goes to Temp, because it can be regenerated, and the publish directory can be cloned
@@ -410,8 +387,10 @@ static class Helpers
 
 	// [Claude] The allowed fonts are the ones installed by the "Setting up Windows" post
 	// [Claude] (`2022/2022-12-setting-up-windows`).
-	// Inkscape (text-to-path) and Chromium (Obsidian, `hugo server`) resolve any other font, including generic names like
+	// [Claude] Inkscape and Chromium (Obsidian, `hugo server`) resolve any other font, including generic names like
 	// `sans-serif`, each in their own way, so the published SVG would differ from what was seen while editing.
+	// [Claude] The conversion of text to paths (`SvgTextToPaths`) has font files only for the styles of these fonts
+	// [Claude] that the blog uses.
 	// [Claude] The fonts are installed as static files, so each width of Noto Sans is a family of its own.
 	// Chromium ignores `font-stretch` for such families, so narrower text must name its width family.
 	static readonly string[] allowedFontFamilies = { "Anton", "Bitter", "Noto Sans", "Noto Sans SemiCondensed", "Noto Sans Condensed", "Noto Sans ExtraCondensed", "Noto Sans Mono", "EB Garamond" };
@@ -432,15 +411,15 @@ static class Helpers
 			string text = string.Concat( element.Nodes().OfType<SysXmlLinq.XText>().Select( t => t.Value ) ).Trim();
 			if( text.Length == 0 )
 				continue;
-			string? fontFamily = getEffectiveProperty( element, "font-family" );
+			string? fontFamily = GetEffectiveProperty( element, "font-family" );
 			if( fontFamily == null )
 				yield return $"'{filePath}': text '{text}' has no font-family";
 			else if( !allowedFontFamilies.Contains( fontFamily.Split( ',' )[0].Trim().Trim( '\'', '"' ) ) )
 				yield return $"'{filePath}': text '{text}' uses font-family {fontFamily}";
-			string? fontVariationSettings = getEffectiveProperty( element, "font-variation-settings" );
+			string? fontVariationSettings = GetEffectiveProperty( element, "font-variation-settings" );
 			if( fontVariationSettings is not null and not "normal" )
 				yield return $"'{filePath}': text '{text}' uses font-variation-settings {fontVariationSettings}";
-			string? fontStretch = getEffectiveProperty( element, "font-stretch" );
+			string? fontStretch = GetEffectiveProperty( element, "font-stretch" );
 			if( fontStretch is not null and not "normal" and not "100%" )
 				yield return $"'{filePath}': text '{text}' uses font-stretch {fontStretch}";
 		}
@@ -450,7 +429,7 @@ static class Helpers
 	// [Claude] ancestor that sets it.
 	// On each element the `style` attribute is checked before the presentation attribute of the same name, because CSS
 	// overrides SVG presentation attributes.
-	static string? getEffectiveProperty( SysXmlLinq.XElement element, string propertyName )
+	public static string? GetEffectiveProperty( SysXmlLinq.XElement element, string propertyName )
 	{
 		for( SysXmlLinq.XElement? current = element; current != null; current = current.Parent )
 		{
