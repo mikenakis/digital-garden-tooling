@@ -105,7 +105,7 @@ static class Helpers
 		{
 			foreach( string fontError in fontErrors )
 				Sys.Console.WriteLine( $"ERROR: {fontError}" );
-			throw new ApplicationException( $"Found {fontErrors.Count} SVG font errors; the only allowed fonts are {string.Join( ", ", allowedFontFamilies )}, without font-variation-settings or font-stretch" );
+			throw new ApplicationException( $"Found {fontErrors.Count} SVG font errors; the only allowed fonts are {string.Join( ", ", SvgTextToPaths.FontFamilies )}, without font-variation-settings or font-stretch" );
 		}
 
 		// [Claude] Convert the text of all files before writing any of them, so that a file with an error is checked again
@@ -385,20 +385,15 @@ static class Helpers
 	};
 	static readonly SysRegex.Regex inkscapeCssPropertyRegex = new( @"-inkscape-[a-z-]+:[^;]*;?", SysRegex.RegexOptions.Compiled );
 
-	// [Claude] The allowed fonts are the ones installed by the "Setting up Windows" post
-	// [Claude] (`2022/2022-12-setting-up-windows`).
-	// [Claude] Inkscape and Chromium (Obsidian, `hugo server`) resolve any other font, including generic names like
-	// `sans-serif`, each in their own way, so the published SVG would differ from what was seen while editing.
-	// [Claude] The conversion of text to paths (`SvgTextToPaths`) has font files only for the styles of these fonts
-	// [Claude] that the blog uses.
-	// [Claude] The fonts are installed as static files, so each width of Noto Sans is a family of its own.
-	// Chromium ignores `font-stretch` for such families, so narrower text must name its width family.
-	static readonly string[] allowedFontFamilies = { "Anton", "Bitter", "Noto Sans", "Noto Sans SemiCondensed", "Noto Sans Condensed", "Noto Sans ExtraCondensed", "Noto Sans Mono", "EB Garamond" };
 	static readonly HashSet<SysXmlLinq.XName> textElementNames = new[] { "text", "tspan", "textPath", "flowRoot", "flowPara", "flowSpan", "flowDiv" }.Select( name => svgNamespace + name ).ToHashSet();
 
-	// [Claude] Return an error message for each piece of text in the SVG whose font is not one of the allowed fonts, or
-	// whose font is varied by `font-variation-settings` or `font-stretch`.
+	// [Claude] Return an error message for each piece of text in the SVG whose font is not one of the families of the
+	// [Claude] font files of `SvgTextToPaths`, or whose font is varied by `font-variation-settings` or `font-stretch`.
 	// The font of a piece of text is the first family listed in its effective `font-family`.
+	// [Claude] Inkscape and Chromium (Obsidian, `hugo server`) resolve any other font, including generic names like
+	// `sans-serif`, each in their own way, so the published SVG would differ from what was seen while editing.
+	// [Claude] The fonts are installed as static files, so each width of Noto Sans is a family of its own.
+	// Chromium ignores `font-stretch` for such families, so narrower text must name its width family.
 	// Chromium applies neither `font-variation-settings` nor `font-stretch` to the installed static fonts, while Inkscape
 	// and Firefox do, so text that uses either would look different in Obsidian than in the published SVG.
 	static IEnumerable<string> findFontErrors( FilePath filePath, string svgText )
@@ -414,7 +409,7 @@ static class Helpers
 			string? fontFamily = GetEffectiveProperty( element, "font-family" );
 			if( fontFamily == null )
 				yield return $"'{filePath}': text '{text}' has no font-family";
-			else if( !allowedFontFamilies.Contains( fontFamily.Split( ',' )[0].Trim().Trim( '\'', '"' ) ) )
+			else if( !SvgTextToPaths.FontFamilies.Contains( fontFamily.Split( ',' )[0].Trim().Trim( '\'', '"' ) ) )
 				yield return $"'{filePath}': text '{text}' uses font-family {fontFamily}";
 			string? fontVariationSettings = GetEffectiveProperty( element, "font-variation-settings" );
 			if( fontVariationSettings is not null and not "normal" )

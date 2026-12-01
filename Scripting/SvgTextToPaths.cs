@@ -4,6 +4,7 @@ using MikeNakis.Kit.Extensions;
 using MikeNakis.Kit.FileSystem;
 using SixLabors.Fonts;
 using Sys = System;
+using SysBuffers = System.Buffers.Binary;
 using SysGlob = System.Globalization;
 using SysNumerics = System.Numerics;
 using SysText = System.Text;
@@ -25,25 +26,18 @@ static class SvgTextToPaths
 	// [Claude] file, so that the conversion does not depend on the fonts installed on the machine.
 	static readonly DirectoryPath fontsDirectoryPath = DirectoryPath.FromAbsolutePath( Sys.AppContext.BaseDirectory ).Directory( "Fonts" );
 
-	// [Claude] Only the styles that the blog uses have font files, so a style missing from this table is refused, naming
-	// [Claude] the file and the text; to support it, add its static font file (from the Google Fonts download of the
-	// [Claude] family) to the Fonts directory and to this table.
-	static readonly Dictionary<(string Family, int Weight, bool Italic), string> fontFileNames = new()
-	{
-		[("Anton", 400, false)] = "Anton-Regular.ttf",
-		[("Bitter", 700, false)] = "Bitter-Bold.ttf",
-		[("Bitter", 800, false)] = "Bitter-ExtraBold.ttf",
-		[("EB Garamond", 400, false)] = "EBGaramond-Regular.ttf",
-		[("EB Garamond", 400, true)] = "EBGaramond-Italic.ttf",
-		[("Noto Sans", 400, false)] = "NotoSans-Regular.ttf",
-		[("Noto Sans", 700, false)] = "NotoSans-Bold.ttf",
-		[("Noto Sans", 900, false)] = "NotoSans-Black.ttf",
-		[("Noto Sans SemiCondensed", 700, false)] = "NotoSans_SemiCondensed-Bold.ttf",
-		[("Noto Sans Mono", 400, false)] = "NotoSansMono-Regular.ttf",
-		[("Noto Sans Mono", 700, false)] = "NotoSansMono-Bold.ttf",
-	};
+	// [Claude] The table of font files is built from the files themselves, keyed by the style that each file declares.
+	// [Claude] Only the styles that the blog uses have font files, so text in any other style is refused, naming the file
+	// [Claude] and the text; to support the style, add its static font file to the Fonts directory, from the Google Fonts
+	// [Claude] download of the family, and list it in the README.md of the Fonts directory.
+	static readonly Dictionary<(string Family, int Weight, bool Italic), FilePath> fontFiles = loadFontFiles();
 
-	static readonly Dictionary<string, FontFamily> fontFamiliesByFileName = new();
+	static readonly Dictionary<(string Family, int Weight, bool Italic), FontFamily> fontFamiliesByStyle = new();
+
+	/// <summary>
+	/// The font families that the font files belong to; text in any other family cannot be converted.
+	/// </summary>
+	public static IReadOnlyCollection<string> FontFamilies { get; } = fontFiles.Keys.Select( key => key.Family ).Distinct().Order( Sys.StringComparer.Ordinal ).Collect();
 
 	// [Claude] These properties only affect how text is laid out, so they are removed from the elements that replace the
 	// [Claude] text elements, while all other properties (fill, stroke, opacity, etc.) are kept.
@@ -364,20 +358,79 @@ static class SvgTextToPaths
 		float? size = parseLength( sizeText, addError );
 		if( size == null )
 			return null;
-		if( !fontFileNames.TryGetValue( (family, weight, styleText == "italic"), out string? fileName ) )
+		(string Family, int Weight, bool Italic) style = (family, weight, styleText == "italic");
+		if( !fontFiles.TryGetValue( style, out FilePath? fontFilePath ) )
 		{
 			addError( $"uses font-family {fontFamily ?? "(none)"} with font-weight {weightText} and font-style {styleText}, for which there is no font file" );
 			return null;
 		}
-		if( !fontFamiliesByFileName.TryGetValue( fileName, out FontFamily fontFamilyObject ) )
+		if( !fontFamiliesByStyle.TryGetValue( style, out FontFamily fontFamilyObject ) )
 		{
 			// [Claude] Load each file into a collection of its own, because files of different weights of the same family
 			// [Claude] would otherwise be merged into one family, from which the right weight could not be selected.
 			FontCollection collection = new();
-			fontFamilyObject = collection.Add( fontsDirectoryPath.File( fileName ).Path, SysGlob.CultureInfo.InvariantCulture );
-			fontFamiliesByFileName.Add( fileName, fontFamilyObject );
+			fontFamilyObject = collection.Add( fontFilePath.Path, SysGlob.CultureInfo.InvariantCulture );
+			fontFamiliesByStyle.Add( style, fontFamilyObject );
 		}
 		return fontFamilyObject.CreateFont( size.Value, fontFamilyObject.GetAvailableStyles().Single() );
+	}
+
+	static Dictionary<(string Family, int Weight, bool Italic), FilePath> loadFontFiles()
+	{
+		Dictionary<(string Family, int Weight, bool Italic), FilePath> result = new();
+		foreach( FilePath filePath in fontsDirectoryPath.EnumerateFiles( "*.ttf", recursive: false ) )
+		{
+			(string Family, int Weight, bool Italic) style = readFontStyle( filePath );
+			if( !result.TryAdd( style, filePath ) )
+				throw new MikeNakis.Kit.ApplicationException( $"The font files '{result[style]}' and '{filePath}' are both {style.Family} with weight {style.Weight}{(style.Italic ? " italic" : "")}" );
+		}
+		return result;
+	}
+
+	// [Claude] Reads the style that a TrueType font file declares.
+	// [Claude] The family is the typographic family (name 16) when the file has one, because then the legacy family
+	// [Claude] (name 1) includes the weight, as in "Bitter ExtraBold"; the weight is `usWeightClass` of the OS/2 table, and
+	// [Claude] the italic flag is bit 0 of its `fsSelection`.
+	static (string Family, int Weight, bool Italic) readFontStyle( FilePath filePath )
+	{
+		byte[] data = filePath.ReadAllBytes();
+		int tableCount = readUInt16( 4 );
+		int nameOffset = -1;
+		int os2Offset = -1;
+		for( int index = 0; index < tableCount; index++ )
+		{
+			int recordOffset = 12 + 16 * index;
+			string tag = SysText.Encoding.ASCII.GetString( data, recordOffset, 4 );
+			int tableOffset = (int)SysBuffers.BinaryPrimitives.ReadUInt32BigEndian( Sys.MemoryExtensions.AsSpan( data, recordOffset + 8 ) );
+			if( tag == "name" )
+				nameOffset = tableOffset;
+			else if( tag == "OS/2" )
+				os2Offset = tableOffset;
+		}
+		if( nameOffset == -1 || os2Offset == -1 )
+			throw new MikeNakis.Kit.ApplicationException( $"The font file '{filePath}' lacks a 'name' or 'OS/2' table" );
+		string? legacyFamily = null;
+		string? typographicFamily = null;
+		int recordCount = readUInt16( nameOffset + 2 );
+		int stringsOffset = nameOffset + readUInt16( nameOffset + 4 );
+		for( int index = 0; index < recordCount; index++ )
+		{
+			int recordOffset = nameOffset + 6 + 12 * index;
+			// [Claude] Read only the names for Windows (platform 3), in Unicode (encoding 1), in US English (language 0x409),
+			// [Claude] which every font from Google Fonts has.
+			if( readUInt16( recordOffset ) != 3 || readUInt16( recordOffset + 2 ) != 1 || readUInt16( recordOffset + 4 ) != 0x409 )
+				continue;
+			int nameId = readUInt16( recordOffset + 6 );
+			string value = SysText.Encoding.BigEndianUnicode.GetString( data, stringsOffset + readUInt16( recordOffset + 10 ), readUInt16( recordOffset + 8 ) );
+			if( nameId == 1 )
+				legacyFamily = value;
+			else if( nameId == 16 )
+				typographicFamily = value;
+		}
+		string family = typographicFamily ?? legacyFamily ?? throw new MikeNakis.Kit.ApplicationException( $"The font file '{filePath}' has no family name" );
+		return (family, readUInt16( os2Offset + 4 ), (readUInt16( os2Offset + 62 ) & 1) != 0);
+
+		int readUInt16( int offset ) => SysBuffers.BinaryPrimitives.ReadUInt16BigEndian( Sys.MemoryExtensions.AsSpan( data, offset ) );
 	}
 
 	static float[]? parseLengthList( string? text, Sys.Action<string> addError )
