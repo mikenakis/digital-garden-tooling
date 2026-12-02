@@ -206,8 +206,7 @@ static class Helpers
 		buildRelease( digitalGardenDirectoryPath, destinationDirectoryPath );
 		commitAndPush( destinationDirectoryPath );
 
-		Sys.Console.Write( "Press any key to terminate: " );
-		Sys.Console.Read();
+		waitForKey();
 		return;
 
 		static bool isWorkingCopyClean( DirectoryPath obsidianDirectoryPath )
@@ -217,9 +216,18 @@ static class Helpers
 				return true;
 			Sys.Console.WriteLine( $"ERROR: The working copy in '{obsidianDirectoryPath}' is not clean; commit first. Uncommitted changes:" );
 			Sys.Console.Write( status );
+			waitForKey();
+			return false;
+		}
+
+		// [Claude] Skip the wait when the input is redirected, because then nobody is there to press a key (e.g. in the
+		// [Claude] GitHub Actions workflow `publish-blog.yml`).
+		static void waitForKey()
+		{
+			if( Sys.Console.IsInputRedirected )
+				return;
 			Sys.Console.Write( "Press any key to terminate: " );
 			Sys.Console.Read();
-			return false;
 		}
 
 		static void commitAndPush( DirectoryPath destinationDirectoryPath )
