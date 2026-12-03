@@ -301,7 +301,13 @@ static class Helpers
 
 		// [Claude] Read the changes with `-z`, because without it git quotes paths that contain non-ASCII characters.
 		// [Claude] With `-z`, each entry is a status followed by one path, or by two paths (old and new) for a rename or a copy.
-		string diff = execAndCapture( obsidianDirectoryPath, "git", $"diff --name-status -M -z {baseCommit} HEAD -- {contentRelativePath}" );
+		// [Claude] Read the changes of the whole repository, not only of the content directory, because the vault may have
+		// [Claude] moved within the repository since the last publish, and git pairs a moved file with its old path only if
+		// [Claude] both paths are in the diff.
+		// [Claude] The paths in the output are relative to the root of the repository, so they start with `vaultPrefix`,
+		// [Claude] the path of the vault in the repository.
+		string vaultPrefix = execAndCapture( obsidianDirectoryPath, "git", "rev-parse --show-prefix" ).Trim();
+		string diff = execAndCapture( obsidianDirectoryPath, "git", $"diff --name-status -M -z {baseCommit} HEAD" );
 		string[] fields = diff.Split( '\0', Sys.StringSplitOptions.RemoveEmptyEntries );
 		int stampCount = 0;
 		for( int index = 0; index < fields.Length; )
@@ -311,9 +317,9 @@ static class Helpers
 			string path = fields[index++];
 			oldPath ??= status[0] == 'A' ? null : path;
 			// [Claude] Skip a post or page that was moved without changes, which git reports with similarity 100 ("R100").
-			if( status[0] == 'D' || status == "R100" || SysIo.Path.GetFileName( path ) != "index.md" )
+			if( status[0] == 'D' || status == "R100" || !path.StartsWith( $"{vaultPrefix}{contentRelativePath}/", Sys.StringComparison.Ordinal ) || SysIo.Path.GetFileName( path ) != "index.md" )
 				continue;
-			FilePath filePath = obsidianDirectoryPath.RelativeFile( path );
+			FilePath filePath = obsidianDirectoryPath.RelativeFile( path[vaultPrefix.Length..] );
 			string text = filePath.ReadAllText();
 			if( !tryGetFrontMatterValue( text, timeUpdatedName, out string? currentValue ) )
 				continue;
@@ -324,7 +330,10 @@ static class Helpers
 				continue;
 			// [Claude] Skip the commits made by this method, because a publish that failed after stamping leaves its commit
 			// [Claude] after the last publish, and the times it wrote are not edits.
-			string commitTime = execAndCapture( obsidianDirectoryPath, "git", $"log -1 --format=%aI --invert-grep --fixed-strings \"--grep={stampCommitMessage}\" HEAD -- \"{path}\"" ).Trim();
+			// [Claude] Follow the file across renames and skip the commits that only renamed it (`--diff-filter=AM`), because
+			// [Claude] a move of the vault within the repository renames every post and page without editing it.
+			// [Claude] The path is given with `:/`, because it is relative to the root of the repository.
+			string commitTime = execAndCapture( obsidianDirectoryPath, "git", $"log -1 --follow --diff-filter=AM --format=%aI --invert-grep --fixed-strings \"--grep={stampCommitMessage}\" HEAD -- \":/{path}\"" ).Trim();
 			if( commitTime.Length == 0 || commitTime == currentValue )
 				continue;
 			filePath.WriteAllText( setFrontMatterValue( text, timeUpdatedName, commitTime, afterName: timeCreatedName ) );

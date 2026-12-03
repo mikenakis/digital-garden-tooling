@@ -1,4 +1,8 @@
-# [Claude] Publishes blog.michael.gr, doing what `blog.michael.gr/_hugo-publish.bat` of the vault does on the PC.
+# [Claude] Publishes blog.michael.gr, doing what `obsidian/blog.michael.gr/_hugo-publish.bat` of the repository
+# [Claude] `mikenakis/digital-garden` does on the PC.
+# [Claude] The live copy of this workflow is in the repository `mikenakis/digital-garden-programming`, which holds the
+# [Claude] secrets that it uses; GitHub runs workflows only from `.github` at the root of a repository, so the copy in
+# [Claude] `tooling/.github` of `mikenakis/digital-garden` does not run.
 # [Claude] Start it with `gh workflow run publish-blog.yml --repo mikenakis/digital-garden-programming`; add
 # `--field dry-run=true` to build without publishing.
 # [Claude] The blog is published only with the permission of Michael, and the vault gets "vault backup" commits all
@@ -29,44 +33,42 @@ env:
   PUBLISH_DIRECTORY: ${{ github.workspace }}/../tmp/michael.gr-hugo/publish
   GIT_NAME: MikeNakis
   GIT_EMAIL: git@michael.gr
+  # [Claude] The repository `mikenakis/digital-garden` is checked out into this directory, which is what
+  # `--digital-garden-directory` of `Scripting` expects: the vault in `obsidian`, the code in `tooling`.
+  DIGITAL_GARDEN: ${{ github.workspace }}/digital-garden
 
 jobs:
   publish:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # [Claude] Check out the repositories in the layout that `Helpers.getHugoCommonArguments` in `Helpers.cs` expects
-      # under the directory given with `--digital-garden-directory`, which is the workspace: the vault as `obsidian`,
-      # next to it the theme customizations and `hugo-themes`, and `temp` created by the build.
-      - name: Check out digital-garden-programming
-        uses: actions/checkout@v7
-        with:
-          path: digital-garden-programming
-
-      # [Claude] The vault is checked out with its full history, because `Helpers.StampLastUpdateTimes` takes the
+      # [Claude] The repository is checked out with its full history, because `Helpers.StampLastUpdateTimes` takes the
       # times that it writes into the posts and pages from git.
-      # [Claude] The vault is private, so it is reached with a deploy key that may push, because the stamped times are
-      # committed and pushed.
-      - name: Check out the vault
+      # [Claude] The repository is private, so it is reached with a deploy key that may push, because the stamped times
+      # are committed and pushed.
+      - name: Check out digital-garden
         uses: actions/checkout@v7
         with:
-          repository: mikenakis/digital-garden-obsidian
-          path: obsidian
+          repository: mikenakis/digital-garden
+          path: digital-garden
           fetch-depth: 0
           ssh-key: ${{ secrets.VAULT_DEPLOY_KEY }}
 
+      # [Claude] The theme customizations and the theme are checked out next to `obsidian`, where
+      # `Helpers.getHugoCommonArguments` in `Helpers.cs` expects them; the `.gitignore` of `digital-garden` ignores
+      # them, so the working copy stays clean for `Helpers.Do_michael_gr_hugo_publish`.
       - name: Check out the theme customizations
         uses: actions/checkout@v7
         with:
           repository: mikenakis/blog.michael.gr-hugo-theme-customizations
-          path: blog.michael.gr-hugo-theme-customizations
+          path: digital-garden/blog.michael.gr-hugo-theme-customizations
 
       - name: Check out the theme
         uses: actions/checkout@v7
         with:
           repository: CaiJimmy/hugo-theme-stack
           ref: v4.0.3
-          path: hugo-themes/hugo-theme-stack
+          path: digital-garden/hugo-themes/hugo-theme-stack
 
       # [Claude] The publish repository is cloned the same way as in `_hugo-publish.bat`: only the last commit, whose time
       # tells `Helpers.StampLastUpdateTimes` when the last publish was, without the contents of the files, and without
@@ -101,10 +103,10 @@ jobs:
       # redirected.
       - name: Build and publish
         run: |
-          git -C obsidian config user.name "$GIT_NAME"
-          git -C obsidian config user.email "$GIT_EMAIL"
+          git -C "$DIGITAL_GARDEN" config user.name "$GIT_NAME"
+          git -C "$DIGITAL_GARDEN" config user.email "$GIT_EMAIL"
           verb=${{ inputs.dry-run && 'hugo-build' || 'hugo-publish' }}
-          dotnet run --project digital-garden-programming/Scripting/Scripting.csproj --configuration Release --no-launch-profile -- --digital-garden-directory="$GITHUB_WORKSPACE" $verb < /dev/null
+          dotnet run --project "$DIGITAL_GARDEN/tooling/Scripting/Scripting.csproj" --configuration Release --no-launch-profile -- --digital-garden-directory="$DIGITAL_GARDEN" $verb < /dev/null
 
       - name: Report what would be published
         if: ${{ inputs.dry-run }}
@@ -114,10 +116,10 @@ jobs:
 
       # [Claude] The commit of the stamped times is pushed even when the build failed after stamping, because
       # `Helpers.stampChangedUpdateTimes` skips that commit on the next run.
-      # [Claude] The vault is rebased first, because "vault backup" commits may have been pushed during the build.
+      # [Claude] The repository is rebased first, because "vault backup" commits may have been pushed during the build.
       - name: Push the stamped times to the vault
         if: ${{ !cancelled() && !inputs.dry-run }}
-        working-directory: obsidian
+        working-directory: digital-garden
         run: |
           if [ -z "$(git log --oneline origin/master..HEAD)" ]; then
             echo "Nothing was stamped."
