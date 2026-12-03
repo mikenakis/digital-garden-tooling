@@ -229,50 +229,34 @@ static class Helpers
 		}
 	}
 
-	static readonly string[] timeNames = { "time_created", "time_updated" };
-
-	// [Claude] Throws, naming each post or page (each `index.md` file under the content directory) that lacks a value
-	// [Claude] for `time_created` or `time_updated`, because Hugo takes the times that it shows from these entries (see
-	// [Claude] hugo.yaml), and nothing but the author of a post or page sets them.
+	// [Claude] Throws, naming each post or page (each `index.md` file under the content directory) that lacks a line
+	// [Claude] setting `time_created` or `time_updated` to a value, because Hugo takes the times that it shows from these
+	// [Claude] entries (see hugo.yaml), and nothing but the author of a post or page sets them.
 	// [Claude] Drafts are skipped, because the release build leaves them out.
 	static void checkTimes( DirectoryPath digitalGardenDirectoryPath )
 	{
-		DirectoryPath obsidianDirectoryPath = digitalGardenDirectoryPath.Directory( "obsidian" );
-		Sys.Console.WriteLine( $"INFO: Checking that every post and page has {string.Join( " and ", timeNames )}..." );
-		List<string> errors = new();
-		foreach( FilePath filePath in obsidianDirectoryPath.RelativeDirectory( "blog.michael.gr/content" ).EnumerateFiles( "index.md", recursive: true ) )
+		DirectoryPath contentDirectoryPath = digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/content" );
+		Sys.Console.WriteLine( "INFO: Checking that every post and page has time_created and time_updated..." );
+
+		// [Claude] Count in each file the lines that set `time_created` or `time_updated` to a value, so that a file with
+		// [Claude] fewer than two such lines lacks one of them.
+		// [Claude] Each line of the output is the path of a file, a colon and the count; the count is taken from after the
+		// [Claude] last colon, because a path may contain colons.
+		List<string> incompletePaths = new();
+		foreach( string line in grep( contentDirectoryPath, "--count --extended-regexp \"^(time_created|time_updated):[[:space:]]*[^[:space:]]\"" ) )
 		{
-			string text = filePath.ReadAllText();
-			if( tryGetFrontMatterValue( text, "draft", out string? draft ) && draft == "true" )
-				continue;
-			string[] missingNames = timeNames.Where( name => !tryGetFrontMatterValue( text, name, out string? value ) || string.IsNullOrEmpty( value ) ).ToArray();
-			if( missingNames.Length > 0 )
-				errors.Add( $"'{obsidianDirectoryPath.GetRelativePathToChild( filePath ).Replace( '\\', '/' )}' lacks {string.Join( " and ", missingNames )}" );
+			int colonIndex = line.LastIndexOf( ':' );
+			if( int.Parse( line[(colonIndex + 1)..], Sys.Globalization.CultureInfo.InvariantCulture ) < 2 )
+				incompletePaths.Add( line[..colonIndex] );
 		}
-		if( errors.Count > 0 )
+		HashSet<string> draftPaths = grep( contentDirectoryPath, "--files-with-matches --extended-regexp \"^draft:[[:space:]]*true\"" ).ToHashSet();
+		List<string> errorPaths = incompletePaths.Where( path => !draftPaths.Contains( path ) ).ToList();
+		if( errorPaths.Count > 0 )
 		{
-			foreach( string error in errors )
-				Sys.Console.WriteLine( $"ERROR: {error}" );
-			throw new ApplicationException( $"Found {errors.Count} posts or pages without {string.Join( " or ", timeNames )}" );
+			foreach( string path in errorPaths )
+				Sys.Console.WriteLine( $"ERROR: '{path}' lacks time_created or time_updated" );
+			throw new ApplicationException( $"Found {errorPaths.Count} posts or pages without time_created or time_updated" );
 		}
-	}
-
-	static readonly SysRegex.Regex frontMatterRegex = new( @"\A---\r?\n(.*?\r?\n)?---\r?$", SysRegex.RegexOptions.Compiled | SysRegex.RegexOptions.Singleline | SysRegex.RegexOptions.Multiline );
-
-	static SysRegex.Regex frontMatterEntryRegex( string name ) => new( $@"^{SysRegex.Regex.Escape( name )}:[ \t]*(.*?)[ \t]*\r?$", SysRegex.RegexOptions.Multiline );
-
-	// [Claude] Returns false if the text has no front matter; otherwise, returns true, with the value of the entry, or with
-	// [Claude] null if the front matter has no such entry.
-	static bool tryGetFrontMatterValue( string text, string name, out string? value )
-	{
-		value = null;
-		SysRegex.Match frontMatterMatch = frontMatterRegex.Match( text );
-		if( !frontMatterMatch.Success )
-			return false;
-		SysRegex.Match entryMatch = frontMatterEntryRegex( name ).Match( frontMatterMatch.Groups[1].Value );
-		if( entryMatch.Success )
-			value = entryMatch.Groups[1].Value;
-		return true;
 	}
 
 	static void buildRelease( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath )
@@ -409,6 +393,31 @@ static class Helpers
 		int exitCode = tryExec( workingDirectoryPath, command, arguments );
 		if( exitCode != 0 )
 			throw new ApplicationException( $"The command '{command}' returned {exitCode} in directory '{workingDirectoryPath}'" );
+	}
+
+	// [Claude] Runs grep on the `index.md` files under the directory and returns the lines of its output, with paths
+	// [Claude] relative to the directory.
+	// [Claude] grep exits with 1 when it selects no lines, which is a valid result, so only a higher exit code fails.
+	static IEnumerable<string> grep( DirectoryPath directoryPath, string arguments )
+	{
+		SysDiag.ProcessStartInfo startInfo = new SysDiag.ProcessStartInfo( "grep", $"--recursive --include=index.md {arguments} ." );
+		startInfo.WorkingDirectory = directoryPath.Path;
+		startInfo.RedirectStandardOutput = true;
+		// [Claude] Decode the output as UTF-8, because the default on Windows is the console code page, which would garble
+		// [Claude] non-ASCII paths.
+		startInfo.StandardOutputEncoding = DotNetHelpers.BomlessUtf8;
+		using( SysDiag.Process process = new SysDiag.Process() )
+		{
+			process.StartInfo = startInfo;
+			if( !process.Start() )
+				throw new SysIo.IOException();
+			string output = process.StandardOutput.ReadToEnd();
+			process.WaitForExit();
+			if( process.ExitCode > 1 )
+				throw new ApplicationException( $"The command 'grep' returned {process.ExitCode} in directory '{directoryPath}'" );
+			return output.Split( '\n', Sys.StringSplitOptions.RemoveEmptyEntries | Sys.StringSplitOptions.TrimEntries ) //
+				.Select( line => line.StartsWith( "./", Sys.StringComparison.Ordinal ) ? line[2..] : line );
+		}
 	}
 
 	public static void Pause()
