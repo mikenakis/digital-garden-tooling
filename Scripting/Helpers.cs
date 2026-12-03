@@ -7,7 +7,6 @@ using Sys = System;
 using SysDiag = System.Diagnostics;
 using SysIo = System.IO;
 using SysRegex = System.Text.RegularExpressions;
-using SysText = System.Text;
 using SysXmlLinq = System.Xml.Linq;
 
 static class Helpers
@@ -317,7 +316,7 @@ static class Helpers
 			string path = fields[index++];
 			oldPath ??= status[0] == 'A' ? null : path;
 			// [Claude] Skip a post or page that was moved without changes, which git reports with similarity 100 ("R100").
-			if( status[0] == 'D' || status == "R100" || !path.StartsWith( $"{vaultPrefix}{contentRelativePath}/", Sys.StringComparison.Ordinal ) || SysIo.Path.GetFileName( path ) != "index.md" )
+			if( status[0] == 'D' || status == "R100" || !path.StartsWith( $"{vaultPrefix}{contentRelativePath}/", Sys.StringComparison.Ordinal ) || !path.EndsWith( "/index.md", Sys.StringComparison.Ordinal ) )
 				continue;
 			FilePath filePath = obsidianDirectoryPath.RelativeFile( path[vaultPrefix.Length..] );
 			string text = filePath.ReadAllText();
@@ -379,7 +378,7 @@ static class Helpers
 			int insertIndex = afterMatch.Success ? body.Value.IndexOf( '\n', afterMatch.Index ) + 1 : body.Value.Length;
 			newBody = body.Value[..insertIndex] + $"{name}: {value}{newLine}" + body.Value[insertIndex..];
 		}
-		int bodyIndex = body.Success ? body.Index : frontMatterMatch.Value.IndexOf( '\n' ) + 1;
+		int bodyIndex = body.Success ? body.Index : frontMatterMatch.Value.IndexOf( '\n', Sys.StringComparison.Ordinal ) + 1;
 		return text[..bodyIndex] + newBody + text[(bodyIndex + body.Length)..];
 	}
 
@@ -525,7 +524,7 @@ static class Helpers
 		startInfo.RedirectStandardOutput = true;
 		// [Claude] Decode the output as UTF-8, which is what git writes, because the default on Windows is the console
 		// [Claude] code page, which would garble non-ASCII paths and text.
-		startInfo.StandardOutputEncoding = SysText.Encoding.UTF8;
+		startInfo.StandardOutputEncoding = DotNetHelpers.BomlessUtf8;
 		using( SysDiag.Process process = new SysDiag.Process() )
 		{
 			process.StartInfo = startInfo;
