@@ -1,0 +1,129 @@
+# [Claude] Publishes blog.michael.gr, doing what `obsidian/blog.michael.gr/_hugo-publish.bat` of the repository
+# [Claude] `mikenakis/digital-garden` does on the PC.
+# [Claude] The live copy of this workflow is in the repository `mikenakis/digital-garden-programming`, which holds the
+# [Claude] secrets that it uses; GitHub runs workflows only from `.github` at the root of a repository, so the copy in
+# [Claude] `tooling/.github` of `mikenakis/digital-garden` does not run.
+# [Claude] Start it with `gh workflow run publish-blog.yml --repo mikenakis/digital-garden-programming`; add
+# `--field dry-run=true` to build without publishing.
+# [Claude] The blog is published only with the permission of Michael, and the vault gets "vault backup" commits all
+# the time, so the workflow runs only when started by hand, never on push.
+name: Publish the blog
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Build only: stamp nothing, push nothing, and report how many published files would change"
+        type: boolean
+        default: false
+
+# [Claude] Two publishes running at once would both stamp and push the vault, so a second run waits for the first.
+concurrency:
+  group: publish-blog
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HUGO_VERSION: "0.169.0"
+  # [Claude] `Helpers.hugoPublishDirectoryPath` in `Helpers.cs` is in the temporary directory of .NET, which on Linux
+  # is `TMPDIR`.
+  TMPDIR: ${{ github.workspace }}/../tmp
+  PUBLISH_DIRECTORY: ${{ github.workspace }}/../tmp/michael.gr-hugo/publish
+  GIT_NAME: MikeNakis
+  GIT_EMAIL: git@michael.gr
+  # [Claude] The repository `mikenakis/digital-garden` is checked out into this directory, which is what
+  # `--digital-garden-directory` of `Scripting` expects: the vault in `obsidian`, the code in `tooling`.
+  DIGITAL_GARDEN: ${{ github.workspace }}/digital-garden
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # [Claude] The repository is checked out with its full history, because `Helpers.StampLastUpdateTimes` takes the
+      # times that it writes into the posts and pages from git.
+      # [Claude] The repository is private, so it is reached with a deploy key that may push, because the stamped times
+      # are committed and pushed.
+      - name: Check out digital-garden
+        uses: actions/checkout@v7
+        with:
+          repository: mikenakis/digital-garden
+          path: digital-garden
+          fetch-depth: 0
+          ssh-key: ${{ secrets.VAULT_DEPLOY_KEY }}
+
+      # [Claude] The theme customizations and the theme are checked out next to `obsidian`, where
+      # `Helpers.getHugoCommonArguments` in `Helpers.cs` expects them; the `.gitignore` of `digital-garden` ignores
+      # them, so the working copy stays clean for `Helpers.Do_michael_gr_hugo_publish`.
+      - name: Check out the theme customizations
+        uses: actions/checkout@v7
+        with:
+          repository: mikenakis/blog.michael.gr-hugo-theme-customizations
+          path: digital-garden/blog.michael.gr-hugo-theme-customizations
+
+      - name: Check out the theme
+        uses: actions/checkout@v7
+        with:
+          repository: CaiJimmy/hugo-theme-stack
+          ref: v4.0.3
+          path: digital-garden/hugo-themes/hugo-theme-stack
+
+      # [Claude] The publish repository is cloned the same way as in `_hugo-publish.bat`: only the last commit, whose time
+      # tells `Helpers.StampLastUpdateTimes` when the last publish was, without the contents of the files, and without
+      # checking them out, because Hugo re-creates every file.
+      # [Claude] The known host keys of GitHub are taken from its API over HTTPS, so that the first connection over SSH
+      # is not trusted blindly.
+      - name: Clone the publish repository
+        env:
+          PUBLISH_DEPLOY_KEY: ${{ secrets.PUBLISH_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          curl --fail --silent --show-error https://api.github.com/meta | jq --raw-output '.ssh_keys[] | "github.com " + .' > ~/.ssh/publish_known_hosts
+          printf '%s\n' "$PUBLISH_DEPLOY_KEY" > ~/.ssh/publish_deploy_key
+          chmod 600 ~/.ssh/publish_deploy_key
+          sshCommand="ssh -i $HOME/.ssh/publish_deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/publish_known_hosts"
+          git clone --depth 1 --filter=blob:none --no-checkout --config core.sshCommand="$sshCommand" --config core.autocrlf=false --config user.name="$GIT_NAME" --config user.email="$GIT_EMAIL" git@github.com:mikenakis/michael.gr-hugo-publish.git "$PUBLISH_DIRECTORY"
+
+      - name: Install Hugo
+        run: |
+          mkdir -p "$RUNNER_TEMP/hugo"
+          curl --fail --silent --show-error --location "https://github.com/gohugoio/hugo/releases/download/v$HUGO_VERSION/hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz" | tar --extract --gzip --directory "$RUNNER_TEMP/hugo" hugo
+          echo "$RUNNER_TEMP/hugo" >> "$GITHUB_PATH"
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      # [Claude] The stamped times are committed in the vault with the same identity as the commits of the publish
+      # repository.
+      # [Claude] The input is redirected from /dev/null, because `Scripting` waits for a key press unless its input is
+      # redirected.
+      - name: Build and publish
+        run: |
+          git -C "$DIGITAL_GARDEN" config user.name "$GIT_NAME"
+          git -C "$DIGITAL_GARDEN" config user.email "$GIT_EMAIL"
+          verb=${{ inputs.dry-run && 'hugo-build' || 'hugo-publish' }}
+          dotnet run --project "$DIGITAL_GARDEN/tooling/Scripting/Scripting.csproj" --configuration Release --no-launch-profile -- --digital-garden-directory="$DIGITAL_GARDEN" $verb < /dev/null
+
+      - name: Report what would be published
+        if: ${{ inputs.dry-run }}
+        run: |
+          git -C "$PUBLISH_DIRECTORY" add --all
+          echo "Changes against the last publish: $(git -C "$PUBLISH_DIRECTORY" diff --cached --shortstat HEAD)" | tee --append "$GITHUB_STEP_SUMMARY"
+
+      # [Claude] The commit of the stamped times is pushed even when the build failed after stamping, because
+      # `Helpers.stampChangedUpdateTimes` skips that commit on the next run.
+      # [Claude] The repository is rebased first, because "vault backup" commits may have been pushed during the build.
+      - name: Push the stamped times to the vault
+        if: ${{ !cancelled() && !inputs.dry-run }}
+        working-directory: digital-garden
+        run: |
+          if [ -z "$(git log --oneline origin/master..HEAD)" ]; then
+            echo "Nothing was stamped."
+            exit 0
+          fi
+          git pull --rebase origin master
+          git push origin HEAD:master
