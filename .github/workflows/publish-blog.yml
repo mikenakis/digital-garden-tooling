@@ -13,11 +13,11 @@ on:
   workflow_dispatch:
     inputs:
       dry-run:
-        description: "Build only: stamp nothing, push nothing, and report how many published files would change"
+        description: "Build only: push nothing, and report how many published files would change"
         type: boolean
         default: false
 
-# [Claude] Two publishes running at once would both stamp and push the vault, so a second run waits for the first.
+# [Claude] Two publishes running at once would both push to the publish repository, so a second run waits for the first.
 concurrency:
   group: publish-blog
   cancel-in-progress: false
@@ -42,21 +42,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # [Claude] The repository is checked out with its full history, because `Helpers.StampLastUpdateTimes` takes the
-      # times that it writes into the posts and pages from git.
-      # [Claude] The repository is private, so it is reached with a deploy key that may push, because the stamped times
-      # are committed and pushed.
+      # [Claude] The repository is private, and this workflow runs in another repository, so it is reached with a
+      # [Claude] deploy key.
       - name: Check out digital-garden
         uses: actions/checkout@v7
         with:
           repository: mikenakis/digital-garden
           path: digital-garden
-          fetch-depth: 0
           ssh-key: ${{ secrets.VAULT_DEPLOY_KEY }}
 
       # [Claude] The theme customizations and the theme are checked out next to `obsidian`, where
       # `Helpers.getHugoCommonArguments` in `Helpers.cs` expects them; the `.gitignore` of `digital-garden` ignores
-      # them, so the working copy stays clean for `Helpers.Do_michael_gr_hugo_publish`.
+      # them.
       - name: Check out the theme customizations
         uses: actions/checkout@v7
         with:
@@ -70,9 +67,9 @@ jobs:
           ref: v4.0.3
           path: digital-garden/hugo-themes/hugo-theme-stack
 
-      # [Claude] The publish repository is cloned the same way as in `_hugo-publish.bat`: only the last commit, whose time
-      # tells `Helpers.StampLastUpdateTimes` when the last publish was, without the contents of the files, and without
-      # checking them out, because Hugo re-creates every file.
+      # [Claude] The publish repository is cloned the same way as in `_hugo-publish.bat`: only the last commit, on top of
+      # [Claude] which the publish commits, without the contents of the files, and without checking them out, because
+      # Hugo re-creates every file.
       # [Claude] The known host keys of GitHub are taken from its API over HTTPS, so that the first connection over SSH
       # is not trusted blindly.
       - name: Clone the publish repository
@@ -97,14 +94,10 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      # [Claude] The stamped times are committed in the vault with the same identity as the commits of the publish
-      # repository.
       # [Claude] The input is redirected from /dev/null, because `Scripting` waits for a key press unless its input is
       # redirected.
       - name: Build and publish
         run: |
-          git -C "$DIGITAL_GARDEN" config user.name "$GIT_NAME"
-          git -C "$DIGITAL_GARDEN" config user.email "$GIT_EMAIL"
           verb=${{ inputs.dry-run && 'hugo-build' || 'hugo-publish' }}
           dotnet run --project "$DIGITAL_GARDEN/tooling/Scripting/Scripting.csproj" --configuration Release --no-launch-profile -- --digital-garden-directory="$DIGITAL_GARDEN" $verb < /dev/null
 
@@ -113,17 +106,3 @@ jobs:
         run: |
           git -C "$PUBLISH_DIRECTORY" add --all
           echo "Changes against the last publish: $(git -C "$PUBLISH_DIRECTORY" diff --cached --shortstat HEAD)" | tee --append "$GITHUB_STEP_SUMMARY"
-
-      # [Claude] The commit of the stamped times is pushed even when the build failed after stamping, because
-      # `Helpers.stampChangedUpdateTimes` skips that commit on the next run.
-      # [Claude] The repository is rebased first, because "vault backup" commits may have been pushed during the build.
-      - name: Push the stamped times to the vault
-        if: ${{ !cancelled() && !inputs.dry-run }}
-        working-directory: digital-garden
-        run: |
-          if [ -z "$(git log --oneline origin/master..HEAD)" ]; then
-            echo "Nothing was stamped."
-            exit 0
-          fi
-          git pull --rebase origin master
-          git push origin HEAD:master

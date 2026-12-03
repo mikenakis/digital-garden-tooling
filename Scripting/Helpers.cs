@@ -194,30 +194,12 @@ static class Helpers
 
 	public static void Do_michael_gr_hugo_publish( DirectoryPath digitalGardenDirectoryPath )
 	{
-		// Refuse to publish uncommitted changes, because posts get their "last updated" timestamps from git, so uncommitted
-		// changes would be published with wrong timestamps.
-		DirectoryPath obsidianDirectoryPath = digitalGardenDirectoryPath.Directory( "obsidian" );
-		if( !isWorkingCopyClean( obsidianDirectoryPath ) )
-			return;
-
 		DirectoryPath destinationDirectoryPath = hugoPublishDirectoryPath;
-		StampLastUpdateTimes( obsidianDirectoryPath, destinationDirectoryPath );
 		buildRelease( digitalGardenDirectoryPath, destinationDirectoryPath );
 		commitAndPush( destinationDirectoryPath );
 
 		waitForKey();
 		return;
-
-		static bool isWorkingCopyClean( DirectoryPath obsidianDirectoryPath )
-		{
-			string status = execAndCapture( obsidianDirectoryPath, "git", "status --porcelain" );
-			if( status.Length == 0 )
-				return true;
-			Sys.Console.WriteLine( $"ERROR: The working copy in '{obsidianDirectoryPath}' is not clean; commit first. Uncommitted changes:" );
-			Sys.Console.Write( status );
-			waitForKey();
-			return false;
-		}
 
 		// [Claude] Skip the wait when the input is redirected, because then nobody is there to press a key (e.g. in the
 		// [Claude] GitHub Actions workflow `publish-blog.yml`).
@@ -247,99 +229,32 @@ static class Helpers
 		}
 	}
 
-	const string contentRelativePath = "blog.michael.gr/content";
-	const string timeCreatedName = "time_created";
-	const string timeUpdatedName = "time_updated";
-	const string stampCommitMessage = "Stamp time_created and time_updated of the blog posts and pages";
+	static readonly string[] timeNames = { "time_created", "time_updated" };
 
-	// [Claude] Writes into the front matter of the posts and pages (the `index.md` files under the content directory) the
-	// [Claude] times that Hugo shows (see hugo.yaml), taken from git, and commits the result:
-	// [Claude] - Each post or page without `time_created` gets the time of the first commit of its file.
-	// [Claude] - Each post or page that changed since the last publish gets in `time_updated` the time of the latest commit
-	// [Claude]   that touched its file, unless its `time_updated` differs from what it was at the last publish, because its
-	// [Claude]   `time_updated` was then set by hand.
-	// [Claude] The last commit of the publish repository was made by the last publish, so the state of the posts and
-	// [Claude] pages at the last publish is the last commit of the obsidian repository made before that time.
-	public static void StampLastUpdateTimes( DirectoryPath obsidianDirectoryPath, DirectoryPath publishDirectoryPath )
+	// [Claude] Throws, naming each post or page (each `index.md` file under the content directory) that lacks a value
+	// [Claude] for `time_created` or `time_updated`, because Hugo takes the times that it shows from these entries (see
+	// [Claude] hugo.yaml), and nothing but the author of a post or page sets them.
+	// [Claude] Drafts are skipped, because the release build leaves them out.
+	static void checkTimes( DirectoryPath digitalGardenDirectoryPath )
 	{
-		int stampCount = stampMissingCreationTimes( obsidianDirectoryPath ) + stampChangedUpdateTimes( obsidianDirectoryPath, publishDirectoryPath );
-		Sys.Console.WriteLine( $"INFO: Stamped {stampCount} times." );
-		if( stampCount > 0 )
-			exec( obsidianDirectoryPath, "git", $"commit --quiet --all --message=\"{stampCommitMessage}\"" );
-	}
-
-	static int stampMissingCreationTimes( DirectoryPath obsidianDirectoryPath )
-	{
-		Sys.Console.WriteLine( $"INFO: Stamping '{timeCreatedName}' of the posts and pages that lack it..." );
-		int stampCount = 0;
-		foreach( FilePath filePath in obsidianDirectoryPath.RelativeDirectory( contentRelativePath ).EnumerateFiles( "index.md", recursive: true ).Collect() )
+		DirectoryPath obsidianDirectoryPath = digitalGardenDirectoryPath.Directory( "obsidian" );
+		Sys.Console.WriteLine( $"INFO: Checking that every post and page has {string.Join( " and ", timeNames )}..." );
+		List<string> errors = new();
+		foreach( FilePath filePath in obsidianDirectoryPath.RelativeDirectory( "blog.michael.gr/content" ).EnumerateFiles( "index.md", recursive: true ) )
 		{
 			string text = filePath.ReadAllText();
-			if( !tryGetFrontMatterValue( text, timeCreatedName, out string? currentValue ) || currentValue != null )
+			if( tryGetFrontMatterValue( text, "draft", out string? draft ) && draft == "true" )
 				continue;
-			string path = obsidianDirectoryPath.GetRelativePathToChild( filePath ).Replace( '\\', '/' );
-			// [Claude] Take the last line, because `git log` lists the newest commit first, and with `--follow` an addition
-			// [Claude] is listed for each name that the file had.
-			string[] addTimes = execAndCapture( obsidianDirectoryPath, "git", $"log --follow --diff-filter=A --format=%aI HEAD -- \"{path}\"" ).Split( '\n', Sys.StringSplitOptions.RemoveEmptyEntries | Sys.StringSplitOptions.TrimEntries );
-			if( addTimes.Length == 0 )
-				continue;
-			filePath.WriteAllText( setFrontMatterValue( text, timeCreatedName, addTimes[^1], afterName: "title" ) );
-			Sys.Console.WriteLine( $"INFO: '{path}': {timeCreatedName} (none) -> {addTimes[^1]}" );
-			stampCount++;
+			string[] missingNames = timeNames.Where( name => !tryGetFrontMatterValue( text, name, out string? value ) || string.IsNullOrEmpty( value ) ).ToArray();
+			if( missingNames.Length > 0 )
+				errors.Add( $"'{obsidianDirectoryPath.GetRelativePathToChild( filePath ).Replace( '\\', '/' )}' lacks {string.Join( " and ", missingNames )}" );
 		}
-		return stampCount;
-	}
-
-	static int stampChangedUpdateTimes( DirectoryPath obsidianDirectoryPath, DirectoryPath publishDirectoryPath )
-	{
-		string lastPublishTime = execAndCapture( publishDirectoryPath, "git", "log -1 --format=%cI" ).Trim();
-		string baseCommit = execAndCapture( obsidianDirectoryPath, "git", $"rev-list -1 --before={lastPublishTime} HEAD" ).Trim();
-		if( baseCommit.Length == 0 )
-			throw new ApplicationException( $"The obsidian repository has no commit before the last publish ({lastPublishTime})" );
-		Sys.Console.WriteLine( $"INFO: Stamping '{timeUpdatedName}' of the posts and pages changed since the last publish ({lastPublishTime}, commit {baseCommit})..." );
-
-		// [Claude] Read the changes with `-z`, because without it git quotes paths that contain non-ASCII characters.
-		// [Claude] With `-z`, each entry is a status followed by one path, or by two paths (old and new) for a rename or a copy.
-		// [Claude] Read the changes of the whole repository, not only of the content directory, because the vault may have
-		// [Claude] moved within the repository since the last publish, and git pairs a moved file with its old path only if
-		// [Claude] both paths are in the diff.
-		// [Claude] The paths in the output are relative to the root of the repository, so they start with `vaultPrefix`,
-		// [Claude] the path of the vault in the repository.
-		string vaultPrefix = execAndCapture( obsidianDirectoryPath, "git", "rev-parse --show-prefix" ).Trim();
-		string diff = execAndCapture( obsidianDirectoryPath, "git", $"diff --name-status -M -z {baseCommit} HEAD" );
-		string[] fields = diff.Split( '\0', Sys.StringSplitOptions.RemoveEmptyEntries );
-		int stampCount = 0;
-		for( int index = 0; index < fields.Length; )
+		if( errors.Count > 0 )
 		{
-			string status = fields[index++];
-			string? oldPath = status[0] is 'R' or 'C' ? fields[index++] : null;
-			string path = fields[index++];
-			oldPath ??= status[0] == 'A' ? null : path;
-			// [Claude] Skip a post or page that was moved without changes, which git reports with similarity 100 ("R100").
-			if( status[0] == 'D' || status == "R100" || !path.StartsWith( $"{vaultPrefix}{contentRelativePath}/", Sys.StringComparison.Ordinal ) || !path.EndsWith( "/index.md", Sys.StringComparison.Ordinal ) )
-				continue;
-			FilePath filePath = obsidianDirectoryPath.RelativeFile( path[vaultPrefix.Length..] );
-			string text = filePath.ReadAllText();
-			if( !tryGetFrontMatterValue( text, timeUpdatedName, out string? currentValue ) )
-				continue;
-			string? baseValue = null;
-			if( oldPath != null )
-				tryGetFrontMatterValue( execAndCapture( obsidianDirectoryPath, "git", $"show \"{baseCommit}:{oldPath}\"" ), timeUpdatedName, out baseValue );
-			if( currentValue != baseValue )
-				continue;
-			// [Claude] Skip the commits made by this method, because a publish that failed after stamping leaves its commit
-			// [Claude] after the last publish, and the times it wrote are not edits.
-			// [Claude] Follow the file across renames and skip the commits that only renamed it (`--diff-filter=AM`), because
-			// [Claude] a move of the vault within the repository renames every post and page without editing it.
-			// [Claude] The path is given with `:/`, because it is relative to the root of the repository.
-			string commitTime = execAndCapture( obsidianDirectoryPath, "git", $"log -1 --follow --diff-filter=AM --format=%aI --invert-grep --fixed-strings \"--grep={stampCommitMessage}\" HEAD -- \":/{path}\"" ).Trim();
-			if( commitTime.Length == 0 || commitTime == currentValue )
-				continue;
-			filePath.WriteAllText( setFrontMatterValue( text, timeUpdatedName, commitTime, afterName: timeCreatedName ) );
-			Sys.Console.WriteLine( $"INFO: '{path}': {timeUpdatedName} {currentValue ?? "(none)"} -> {commitTime}" );
-			stampCount++;
+			foreach( string error in errors )
+				Sys.Console.WriteLine( $"ERROR: {error}" );
+			throw new ApplicationException( $"Found {errors.Count} posts or pages without {string.Join( " or ", timeNames )}" );
 		}
-		return stampCount;
 	}
 
 	static readonly SysRegex.Regex frontMatterRegex = new( @"\A---\r?\n(.*?\r?\n)?---\r?$", SysRegex.RegexOptions.Compiled | SysRegex.RegexOptions.Singleline | SysRegex.RegexOptions.Multiline );
@@ -360,30 +275,9 @@ static class Helpers
 		return true;
 	}
 
-	// [Claude] Returns the text with the front matter entry set to the value.
-	// [Claude] A missing entry is added after the entry named `afterName`, or at the end of the front matter if there is
-	// [Claude] no such entry, with the line ending of the front matter.
-	static string setFrontMatterValue( string text, string name, string value, string afterName )
-	{
-		SysRegex.Match frontMatterMatch = frontMatterRegex.Match( text );
-		SysRegex.Group body = frontMatterMatch.Groups[1];
-		string newLine = frontMatterMatch.Value.Contains( "\r\n", Sys.StringComparison.Ordinal ) ? "\r\n" : "\n";
-		string newBody;
-		SysRegex.Match entryMatch = frontMatterEntryRegex( name ).Match( body.Value );
-		if( entryMatch.Success )
-			newBody = body.Value[..entryMatch.Groups[1].Index] + value + body.Value[(entryMatch.Groups[1].Index + entryMatch.Groups[1].Length)..];
-		else
-		{
-			SysRegex.Match afterMatch = frontMatterEntryRegex( afterName ).Match( body.Value );
-			int insertIndex = afterMatch.Success ? body.Value.IndexOf( '\n', afterMatch.Index ) + 1 : body.Value.Length;
-			newBody = body.Value[..insertIndex] + $"{name}: {value}{newLine}" + body.Value[insertIndex..];
-		}
-		int bodyIndex = body.Success ? body.Index : frontMatterMatch.Value.IndexOf( '\n', Sys.StringComparison.Ordinal ) + 1;
-		return text[..bodyIndex] + newBody + text[(bodyIndex + body.Length)..];
-	}
-
 	static void buildRelease( DirectoryPath digitalGardenDirectoryPath, DirectoryPath destinationDirectoryPath )
 	{
+		checkTimes( digitalGardenDirectoryPath );
 		preprocessSvgFiles( digitalGardenDirectoryPath );
 
 		Sys.Console.WriteLine( $"INFO: Launching hugo..." );
@@ -515,27 +409,6 @@ static class Helpers
 		int exitCode = tryExec( workingDirectoryPath, command, arguments );
 		if( exitCode != 0 )
 			throw new ApplicationException( $"The command '{command}' returned {exitCode} in directory '{workingDirectoryPath}'" );
-	}
-
-	static string execAndCapture( DirectoryPath workingDirectoryPath, string command, string arguments )
-	{
-		SysDiag.ProcessStartInfo startInfo = new SysDiag.ProcessStartInfo( command, arguments );
-		startInfo.WorkingDirectory = workingDirectoryPath.Path;
-		startInfo.RedirectStandardOutput = true;
-		// [Claude] Decode the output as UTF-8, which is what git writes, because the default on Windows is the console
-		// [Claude] code page, which would garble non-ASCII paths and text.
-		startInfo.StandardOutputEncoding = DotNetHelpers.BomlessUtf8;
-		using( SysDiag.Process process = new SysDiag.Process() )
-		{
-			process.StartInfo = startInfo;
-			if( !process.Start() )
-				throw new SysIo.IOException();
-			string output = process.StandardOutput.ReadToEnd();
-			process.WaitForExit();
-			if( process.ExitCode != 0 )
-				throw new ApplicationException( $"The command '{command}' returned {process.ExitCode} in directory '{workingDirectoryPath}'" );
-			return output;
-		}
 	}
 
 	public static void Pause()
