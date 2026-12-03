@@ -17,7 +17,10 @@ my_directory=$(realpath --relative-to="$PWD" "$0")
 my_directory=$(dirname "$my_directory")
 declare -r my_directory
 
-bash $my_directory/../MikeNakis.CommonFiles/copy_files_for_project.bash --target-directory=$my_directory
+# [Claude] Find MikeNakis.CommonFiles in Dev\Dotnet\Main, because the tooling lives in the digital-garden repository
+#    instead of next to the other projects.
+# [Claude] This script differs from the common copy for that reason, so `common_files.txt` does not list it.
+bash $my_directory/../../Dev/Dotnet/Main/MikeNakis.CommonFiles/copy_files_for_project.bash --target-directory=$my_directory
 
 exit
 }
