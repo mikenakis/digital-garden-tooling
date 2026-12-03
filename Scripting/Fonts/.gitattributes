@@ -1,0 +1,3 @@
+# [Claude] The font files are binary, so they are exempted from the text handling that the root .gitattributes applies
+# [Claude] to every file.
+*.ttf -text -diff -working-tree-encoding

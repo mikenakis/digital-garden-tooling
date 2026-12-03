@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "Scripts": {
+      "commandName": "Project",
+      "commandLineArgs": "--digital-garden-directory=C:\\Users\\Michael\\Documents\\digital-garden hugo-debug",
+      "workingDirectory": "$(SolutionDir)"
+    }
+  }
+}
