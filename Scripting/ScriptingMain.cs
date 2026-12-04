@@ -10,7 +10,7 @@ public sealed class ScriptsMain
 {
 	public static void Main( string[] arguments )
 	{
-		MikeNakis.Console.ConsoleHelpers.Run( false, () =>
+		MikeNakis.Console.ConsoleHelpers.Run( () =>
 		{
 			StartupProjectDirectory.Initialize();
 

@@ -11,9 +11,9 @@
 	<Import Project="..\BannedApiAnalyzers.proj.xml" />
 
 	<ItemGroup>
-		<PackageReference Include="MikeNakis.Kit-$(PackagesConfiguration)" Version="5.7.0" PrivateAssets="All" />
+		<PackageReference Include="MikeNakis.Kit-$(PackagesConfiguration)" Version="5.8.0" PrivateAssets="All" />
 		<PackageReference Include="MikeNakis.Clio-$(PackagesConfiguration)" Version="6.3.0" PrivateAssets="All" />
-		<PackageReference Include="MikeNakis.Console-$(PackagesConfiguration)" Version="5.2.0" PrivateAssets="All" />
+		<PackageReference Include="MikeNakis.Console-$(PackagesConfiguration)" Version="6.0.0" PrivateAssets="All" />
 		<!-- [Claude] Versions 2.2 and later refuse to build in Release without a license key from Six Labors. -->
 		<PackageReference Include="SixLabors.Fonts" Version="2.1.3" PrivateAssets="All" />
 	</ItemGroup>
