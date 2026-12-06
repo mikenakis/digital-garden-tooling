@@ -47,8 +47,8 @@ static class Helpers
 			+ " --cleanDestinationDir" // remove files from destination not found in static directories
 			+ " --logLevel info" // log level (debug|info|warn|error)
 			+ $" --themesDir \"{digitalGardenDirectoryPath.Directory( "hugo-themes" )}\""
-			// The source is in the `obsidian` repository so that Hugo can read the git info of the content; see hugo.yaml.
-			+ $" --source \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr" )}\""
+			// The source is in the `obsidian-vault` repository so that Hugo can read the git info of the content; see hugo.yaml.
+			+ $" --source \"{digitalGardenDirectoryPath.RelativeDirectory( "obsidian-vault/blog.michael.gr" )}\""
 			+ $" --config \"{configFileNames.Select( fileName => customizationsDirectoryPath.File( fileName ).Path ).MakeString( "," )}\""
 			// PEARL: these directories are relative to the configuration file, even when specified from the
 			// command-line and the current directory is elsewhere.
@@ -61,7 +61,7 @@ static class Helpers
 	{
 		DirectoryPath customizationsDirectoryPath = digitalGardenDirectoryPath.Directory( "blog.michael.gr-hugo-theme-customizations" );
 		DirectoryPath preprocessedDirectoryPath = digitalGardenDirectoryPath.RelativeDirectory( "temp/preprocessed-svg" );
-		preprocessSvgFiles( digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/content" ), preprocessedDirectoryPath.Directory( "content" ) );
+		preprocessSvgFiles( digitalGardenDirectoryPath.RelativeDirectory( "obsidian-vault/blog.michael.gr/content" ), preprocessedDirectoryPath.Directory( "content" ) );
 		preprocessSvgFiles( customizationsDirectoryPath.Directory( "assets" ), preprocessedDirectoryPath.Directory( "assets" ) );
 		preprocessSvgFiles( customizationsDirectoryPath.Directory( "static" ), preprocessedDirectoryPath.Directory( "static" ) );
 	}
@@ -235,7 +235,7 @@ static class Helpers
 	// [Claude] Drafts are skipped, because the release build leaves them out.
 	static void checkTimes( DirectoryPath digitalGardenDirectoryPath )
 	{
-		DirectoryPath contentDirectoryPath = digitalGardenDirectoryPath.RelativeDirectory( "obsidian/blog.michael.gr/content" );
+		DirectoryPath contentDirectoryPath = digitalGardenDirectoryPath.RelativeDirectory( "obsidian-vault/blog.michael.gr/content" );
 		Sys.Console.WriteLine( "INFO: Checking that every post and page has time_created and time_updated..." );
 
 		// [Claude] Count in each file the lines that set `time_created` or `time_updated` to a value, so that a file with
