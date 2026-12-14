@@ -1,7 +1,8 @@
 # Digital garden tooling
 
-The code that builds and publishes blog.michael.gr (`Scripting`), and the instructions of Claude Code for the
-digital garden (`CLAUDE.md`, `.claude`).
+The code that builds and publishes blog.michael.gr (`Scripting`), the tool that checks the links of the vault and
+moves notes in it (`vault-links`, see its README), and the instructions of Claude Code for the digital garden
+(`CLAUDE.md`, `.claude`).
 
 The digital garden is a plain folder (`Documents\digital-garden` on Mistletoe, `~/projects/digital-garden` on the
 Nuc), not a repository, holding:
