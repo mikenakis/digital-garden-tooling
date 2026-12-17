@@ -27,10 +27,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: "10.0.x"
-
       # [Claude] A file-based app is published for the runtime of the machine that builds it unless
       # [Claude] `UseCurrentRuntimeIdentifier` is off.
       - name: Build
