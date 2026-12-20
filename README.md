@@ -27,4 +27,4 @@ History: until 2026-12-03 this was the repository `mikenakis/digital-garden-prog
 repository, with their history. From 2026-12-06 to 2026-12-14 the clones were named `tooling` and `obsidian-vault`;
 since then each is named after its repository.
 
-Designation: claude-first.
+Designation: claude-first. (Claude commits and pushes changes here without asking.)
